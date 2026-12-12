@@ -100,7 +100,8 @@ class NtpHookTests(Base):
         self.pidfile = self.dir / 'ntpd.pid'
         self.script = self.install('usr/share/udhcpc/default.script.d/50-set-clock',
                                    [('/usr/sbin/ntpd', self.ntpd), ('/var/log/network.log', self.netlog),
-                                    ('/run/set-clock.ntpd.pid', self.pidfile)])
+                                    ('/run/set-clock.ntpd.pid', self.pidfile),
+                                    ('/run/clock-set', self.dir / 'clock-set')])
 
     def wait_for(self, text):
         end = time.time() + 10
@@ -114,10 +115,12 @@ class NtpHookTests(Base):
         self.assertEqual(self.run_script(self.script, 'bound', env={'YEAR': '1970'}).returncode, 0)
         self.wait_for('clock: set to')
         self.assertIn('ntpd -n -q -p pool.ntp.org', self.calls())
+        self.assertTrue((self.dir / 'clock-set').exists())
 
     def test_a_failed_ntp_says_so(self):
         self.run_script(self.script, 'bound', env={'YEAR': '1970', 'NTP_RC': '1'})
         self.wait_for('NTP did not answer')
+        self.assertFalse((self.dir / 'clock-set').exists())
 
     def test_renew_only_asks_while_the_clock_is_wrong(self):
         self.run_script(self.script, 'renew', env={'YEAR': '2026'})
@@ -449,7 +452,10 @@ class DisplayTests(Base):
             (self.sys / name).mkdir(parents=True)
         self.conf = self.dir / 'display.conf'
         self.tty = self.dir / 'tty1'
+        self.line = self.dir / 'line'
+        self.fake('start-stop-daemon', f'echo "ssd $*" >> {self.log}')
         self.script = self.install('usr/bin/display', [
+            ('/sys/class/graphics/fb0/status', self.line),
             ('/etc/display.conf', self.conf), ('/dev/tty1', self.tty),
             ('/sys/class/backlight/fb_st7789v', self.sys / 'screen'),
             ('/sys/class/leds/tdeck::kbd_backlight', self.sys / 'keys'),
@@ -475,6 +481,21 @@ class DisplayTests(Base):
         self.assertEqual(self.state(), ('5', '0', '\033[9;10]'))
         self.assertEqual((self.sys / 'keys/trigger').read_text().strip(), 'backlight')
 
+    def test_the_status_line(self):
+        # a file from before there was one
+        self.conf.write_text('BRIGHTNESS=9\nKEYLIGHT=40\nTIMEOUT=3\n')
+        self.display('apply')
+        self.assertIn('ssd -S', self.calls())
+        self.assertFalse(self.line.exists())
+        self.log.write_text('')
+        self.assertEqual(self.display('status', 'off').returncode, 0)
+        self.assertIn('ssd -K', self.calls())
+        self.assertNotIn('ssd -S', self.calls())
+        self.assertEqual(self.line.read_text(), '\n')
+        self.assertIn('STATUS=off', self.conf.read_text())
+        self.assertIn('BRIGHTNESS=9', self.conf.read_text())
+        self.assertIn('status line off', self.display().stdout)
+
     def test_an_active_trigger_is_not_set_again(self):
         trigger = self.sys / 'keys/trigger'
         trigger.write_text('none [backlight] mmc0\n')
@@ -483,7 +504,7 @@ class DisplayTests(Base):
 
     def test_nonsense_changes_nothing(self):
         for args in (('0',), ('17',), ('x',), ('keys',), ('keys', '256'), ('timeout', '61'),
-                     ('timeout', '-1'), ('timeout', '1; reboot')):
+                     ('timeout', '-1'), ('timeout', '1; reboot'), ('status',), ('status', 'x')):
             self.assertEqual(self.display(*args).returncode, 2, args)
         self.assertFalse(self.conf.exists())
 

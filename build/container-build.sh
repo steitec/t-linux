@@ -137,6 +137,7 @@ userspace() {
     bash "$exp/programs/build-dtach.sh"
     curl -fL --retry 2 https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.0/e2fsprogs-1.47.0.tar.xz -o "$exp/out/programs/e2fsprogs-1.47.0.tar.xz"
     bash "$exp/programs/build-mke2fs.sh"
+    bash "$exp/programs/build-statusbar.sh"
     bash "$exp/programs/build-process-tools.sh"
     bash "$exp/programs/make-image.sh"
     bash "$exp/programs/compact-image.sh"

@@ -1,0 +1,302 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:10:11 +0100
+Subject: [PATCH] staging: fbtft: status line above the console
+
+With status-lines in the devicetree the framebuffer is that much shorter and
+the lines above it show a text written to the status attribute.
+---
+--- a/drivers/staging/fbtft/fbtft-core.c
++++ b/drivers/staging/fbtft/fbtft-core.c
+@@ -311,8 +311,10 @@
+ 		      __func__, start_line, end_line);
+ 
+ 	if (par->fbtftops.set_addr_win)
+-		par->fbtftops.set_addr_win(par, 0, start_line,
+-				par->info->var.xres - 1, end_line);
++		par->fbtftops.set_addr_win(par, 0,
++				start_line + par->status_lines,
++				par->info->var.xres - 1,
++				end_line + par->status_lines);
+ 
+ 	offset = start_line * par->info->fix.line_length;
+ 	len = (end_line - start_line + 1) * par->info->fix.line_length;
+@@ -342,6 +344,22 @@
+ 	}
+ }
+ 
++/* The status line is kept behind the visible lines and shown above them. */
++static void fbtft_update_status(struct fbtft_par *par)
++{
++	struct fb_info *info = par->info;
++
++	if (!par->status_lines)
++		return;
++
++	par->fbtftops.set_addr_win(par, 0, 0, info->var.xres - 1,
++				   par->status_lines - 1);
++	if (par->fbtftops.write_vmem(par,
++				     info->var.yres * info->fix.line_length,
++				     par->status_lines * info->fix.line_length) < 0)
++		dev_err(info->device, "cannot update the status line\n");
++}
++
+ static void fbtft_mkdirty(struct fb_info *info, int y, int height)
+ {
+ 	struct fbtft_par *par = info->par;
+@@ -365,6 +383,7 @@
+ 	unsigned int dirty_lines_start, dirty_lines_end;
+ 	struct fb_deferred_io_pageref *pageref;
+ 	unsigned int y_low = 0, y_high = 0;
++	bool status;
+ 
+ 	spin_lock(&par->dirty_lock);
+ 	dirty_lines_start = par->dirty_lines_start;
+@@ -372,13 +391,20 @@
+ 	/* set display line markers as clean */
+ 	par->dirty_lines_start = par->info->var.yres - 1;
+ 	par->dirty_lines_end = 0;
++	status = par->status_dirty;
++	par->status_dirty = false;
+ 	spin_unlock(&par->dirty_lock);
+ 
++	if (status)
++		fbtft_update_status(par);
++
+ 	/* Mark display lines as dirty */
+ 	list_for_each_entry(pageref, pagereflist, list) {
+ 		y_low = pageref->offset / info->fix.line_length;
+ 		y_high = (pageref->offset + PAGE_SIZE - 1) / info->fix.line_length;
+ 		dev_dbg(info->device, "y_low=%d y_high=%d\n", y_low, y_high);
++		if (y_low > info->var.yres - 1)
++			continue;
+ 		if (y_high > info->var.yres - 1)
+ 			y_high = info->var.yres - 1;
+ 		if (y_low < dirty_lines_start)
+@@ -387,6 +413,10 @@
+ 			dirty_lines_end = y_high;
+ 	}
+ 
++	/* only the status line has changed */
++	if (status && dirty_lines_start > dirty_lines_end)
++		return;
++
+ 	par->fbtftops.update_display(info->par,
+ 					dirty_lines_start, dirty_lines_end);
+ }
+@@ -448,6 +478,9 @@
+ 		ret = par->fbtftops.blank(par, false);
+ 		break;
+ 	}
++	par->blanked = blank != FB_BLANK_UNBLANK;
++	if (par->status_lines && dev_of_fbinfo(info))
++		sysfs_notify(&dev_of_fbinfo(info)->kobj, NULL, "status");
+ 	return ret;
+ }
+ 
+@@ -552,6 +585,7 @@
+ 	unsigned int bpp = display->bpp;
+ 	unsigned int fps = display->fps;
+ 	int vmem_size;
++	u32 status_lines = 0;
+ 	const s16 *init_sequence = display->init_sequence;
+ 	char *gamma = display->gamma;
+ 	u32 *gamma_curves = NULL;
+@@ -611,6 +645,10 @@
+ 		height = display->height;
+ 	}
+ 
++	device_property_read_u32(dev, "status-lines", &status_lines);
++	if (status_lines >= height)
++		status_lines = 0;
++
+ 	fbdefio = devm_kzalloc(dev, sizeof(struct fb_deferred_io), GFP_KERNEL);
+ 	if (!fbdefio)
+ 		return NULL;
+@@ -661,7 +699,7 @@
+ 
+ 	info->var.rotate =         pdata->rotate;
+ 	info->var.xres =           width;
+-	info->var.yres =           height;
++	info->var.yres =           height - status_lines;
+ 	info->var.xres_virtual =   info->var.xres;
+ 	info->var.yres_virtual =   info->var.yres;
+ 	info->var.bits_per_pixel = bpp;
+@@ -683,6 +721,7 @@
+ 	par->info = info;
+ 	par->pdata = pdata;
+ 	par->debug = display->debug;
++	par->status_lines = status_lines;
+ 	par->buf = buf;
+ 	spin_lock_init(&par->dirty_lock);
+ 	par->bgr = pdata->bgr;
+@@ -816,6 +855,7 @@
+ 
+ 	/* update the entire display */
+ 	par->fbtftops.update_display(par, 0, par->info->var.yres - 1);
++	fbtft_update_status(par);
+ 
+ 	if (par->fbtftops.set_gamma && par->gamma.curves) {
+ 		ret = par->fbtftops.set_gamma(par, par->gamma.curves);
+--- a/drivers/staging/fbtft/fbtft-sysfs.c
++++ b/drivers/staging/fbtft/fbtft-sysfs.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0
++#include <linux/font.h>
+ #include "fbtft.h"
+ #include "internal.h"
+ 
+@@ -201,6 +202,103 @@
+ static struct device_attribute debug_device_attr =
+ 	__ATTR(debug, 0660, show_debug, store_debug);
+ 
++#define STATUS_BG	0x1905
++#define STATUS_TEXT	0xe75d
++#define STATUS_NAME	0x5d95
++#define STATUS_GREY	0x5b2f
++
++/* '~' switches to grey and back and takes no room. */
++static int status_width(const char *s, int len, const struct font_desc *font)
++{
++	int i, n = 0;
++
++	for (i = 0; i < len; i++)
++		n += s[i] != '~';
++	return n * font->width;
++}
++
++static void status_draw(struct fbtft_par *par, const struct font_desc *font,
++			int x, const char *s, int len, u16 color)
++{
++	struct fb_info *info = par->info;
++	const u8 *glyphs = font_data_buf(font->data);
++	u16 *line = (u16 *)(info->screen_buffer +
++		    info->var.yres * info->fix.line_length);
++	bool grey = false;
++	int row, col;
++
++	for (; len--; s++) {
++		const u8 *glyph = glyphs + (u8)*s * font->height;
++
++		if (*s == '~') {
++			grey = !grey;
++			continue;
++		}
++		if (x < 0 || x + font->width > info->var.xres)
++			return;
++		for (row = 0; row < font->height; row++)
++			for (col = 0; col < font->width; col++)
++				if (glyph[row] & (0x80 >> col))
++					line[row * info->var.xres + x + col] =
++						grey ? STATUS_GREY : color;
++		x += font->width;
++	}
++}
++
++/* "left\tcentre\tright", in the character set of the console font */
++static ssize_t status_store(struct device *device,
++			    struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct fb_info *info = dev_get_drvdata(device);
++	struct fbtft_par *par = info->par;
++	const struct font_desc *font = find_font("6x10");
++	u16 *line = (u16 *)(info->screen_buffer +
++		    info->var.yres * info->fix.line_length);
++	const char *s = buf;
++	int i, len, width, left = count;
++
++	if (!font || font->height > par->status_lines)
++		return -EOPNOTSUPP;
++	if (left && s[left - 1] == '\n')
++		left--;
++
++	for (i = 0; i < par->status_lines * info->var.xres; i++)
++		line[i] = left ? STATUS_BG : 0;
++
++	for (i = 0; i < 3 && left > 0; i++) {
++		for (len = 0; len < left && s[len] != '\t'; len++)
++			;
++		width = status_width(s, len, font);
++		status_draw(par, font,
++			    i == 0 ? 2 :
++			    i == 1 ? ((int)info->var.xres - width) / 2 :
++				     (int)info->var.xres - width - 2,
++			    s, len, i == 1 ? STATUS_NAME : STATUS_TEXT);
++		s += len + 1;
++		left -= len + 1;
++	}
++
++	spin_lock(&par->dirty_lock);
++	par->status_dirty = true;
++	spin_unlock(&par->dirty_lock);
++	schedule_delayed_work(&info->deferred_work, info->fbdefio->delay);
++
++	return count;
++}
++
++/* Whether anybody can see it. poll() reports a change. */
++static ssize_t status_show(struct device *device,
++			   struct device_attribute *attr, char *buf)
++{
++	struct fb_info *info = dev_get_drvdata(device);
++	struct fbtft_par *par = info->par;
++
++	return sysfs_emit(buf, "%s\n", par->blanked ? "off" : "on");
++}
++
++static DEVICE_ATTR_RW(status);
++
+ void fbtft_sysfs_init(struct fbtft_par *par)
+ {
+ 	struct device *dev;
+@@ -210,6 +308,8 @@
+ 		return;
+ 
+ 	device_create_file(dev, &debug_device_attr);
++	if (par->status_lines)
++		device_create_file(dev, &dev_attr_status);
+ 	if (par->gamma.curves && par->fbtftops.set_gamma)
+ 		device_create_file(dev, &gamma_device_attrs[0]);
+ }
+@@ -223,6 +323,8 @@
+ 		return;
+ 
+ 	device_remove_file(dev, &debug_device_attr);
++	if (par->status_lines)
++		device_remove_file(dev, &dev_attr_status);
+ 	if (par->gamma.curves && par->fbtftops.set_gamma)
+ 		device_remove_file(dev, &gamma_device_attrs[0]);
+ }
+--- a/drivers/staging/fbtft/fbtft.h
++++ b/drivers/staging/fbtft/fbtft.h
+@@ -231,6 +231,9 @@
+ 	bool bgr;
+ 	void *extra;
+ 	bool polarity;
++	u32 status_lines;	/* above the visible framebuffer */
++	bool status_dirty;
++	bool blanked;
+ 	u32 led_steps;	/* brightness by pulses on the led pin */
+ 	u32 led_level;
+ };
+--- a/drivers/staging/fbtft/Kconfig
++++ b/drivers/staging/fbtft/Kconfig
+@@ -6,6 +6,7 @@
+ 	depends on GPIOLIB || COMPILE_TEST
+ 	select FB_BACKLIGHT
+ 	select FB_SYSMEM_HELPERS_DEFERRED
++	select FONT_SUPPORT
+ 	help
+ 	  Support for small TFT LCD display modules over SPI bus. FB_DEVICE
+ 	  is not required, but if enabled, provides sysfs interface for debugging
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -148,6 +148,7 @@
+ 		dc-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+ 		led-gpios = <&gpio0 42 GPIO_ACTIVE_HIGH>;
+ 		led-pulse-steps = <16>;
++		status-lines = <10>;
+ 		rotate = <270>;
+ 		buswidth = <8>;
+ 		fps = <20>;

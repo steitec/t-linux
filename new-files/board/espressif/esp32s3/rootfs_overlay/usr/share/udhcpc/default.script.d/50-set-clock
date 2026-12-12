@@ -29,6 +29,7 @@ PIDFILE=/run/set-clock.ntpd.pid
 	echo $! >"$PIDFILE"
 	if wait $!
 	then
+		: >/run/clock-set	# the status line shows the time now
 		echo "clock: set to $(date)"
 	else
 		echo "clock: NTP did not answer, still $(date)"

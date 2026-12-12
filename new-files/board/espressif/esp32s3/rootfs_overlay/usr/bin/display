@@ -5,10 +5,13 @@ CONF=/etc/display.conf
 SCREEN=/sys/class/backlight/fb_st7789v
 KEYS=/sys/class/leds/tdeck::kbd_backlight
 TTY=/dev/tty1
+LINE=/sys/class/graphics/fb0/status
+PIDFILE=/run/statusbar.pid
 
 BRIGHTNESS=16
 KEYLIGHT=40
 TIMEOUT=3
+STATUS=on
 [ -r "$CONF" ] && . "$CONF"
 
 usage() {
@@ -17,6 +20,7 @@ usage: display                 show the settings
        display 1..16           brightness
        display keys 0..255     key light, also: off, low, high
        display timeout MIN     off after MIN minutes without a key, 0 = never
+       display status on|off   time, WiFi and battery at the top
        display off             off now
 The trackball button switches it on again.
 EOF
@@ -41,11 +45,19 @@ apply() {
 	grep -qF '[backlight]' "$KEYS/trigger" 2>/dev/null ||
 		echo backlight > "$KEYS/trigger"
 	printf '\033[9;%d]' "$TIMEOUT" > "$TTY"
+	if [ "$STATUS" = on ]; then
+		# does nothing when it is running already
+		start-stop-daemon -S -q -b -m -p "$PIDFILE" -x /usr/sbin/statusbar ||
+			:
+	else
+		start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null || :
+		echo > "$LINE"
+	fi
 }
 
 save() {
-	printf 'BRIGHTNESS=%s\nKEYLIGHT=%s\nTIMEOUT=%s\n' \
-		"$BRIGHTNESS" "$KEYLIGHT" "$TIMEOUT" > "$CONF.new" &&
+	printf 'BRIGHTNESS=%s\nKEYLIGHT=%s\nTIMEOUT=%s\nSTATUS=%s\n' \
+		"$BRIGHTNESS" "$KEYLIGHT" "$TIMEOUT" "$STATUS" > "$CONF.new" &&
 		mv "$CONF.new" "$CONF"
 	apply
 }
@@ -57,7 +69,8 @@ case "${1:-}" in
 		echo "never switched off"
 	else
 		echo "off after $TIMEOUT min without a key"
-	fi ;;
+	fi
+	echo "status line $STATUS" ;;
 apply)
 	need_root
 	apply ;;
@@ -78,6 +91,13 @@ timeout)
 	need_root
 	number "${2:-}" 0 60 || { usage >&2; exit 2; }
 	TIMEOUT=$2
+	save ;;
+status)
+	need_root
+	case "${2:-}" in
+	on|off) STATUS=$2 ;;
+	*) usage >&2; exit 2 ;;
+	esac
 	save ;;
 -h|--help|help)
 	usage ;;
