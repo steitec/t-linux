@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:16:53 +0100
+Subject: [PATCH] power: reset: LilyGO T-Deck power off
+
+Deep sleep, a click on the trackball starts it again.
+---
+--- a/drivers/power/reset/Kconfig
++++ b/drivers/power/reset/Kconfig
+@@ -364,4 +364,11 @@
+ 	  Say Y here if you are running Linux on a QEMU virtual machine that
+ 	  provides this controller, such as the m68k virt machine.
+ 
++config POWER_RESET_TDECK
++	bool "LilyGO T-Deck power off"
++	depends on XTENSA && OF
++	help
++	  Say Y here to put the LilyGO T-Deck into deep sleep when it is
++	  switched off. A click on the trackball starts it again.
++
+ endif
+--- a/drivers/power/reset/Makefile
++++ b/drivers/power/reset/Makefile
+@@ -42,3 +42,4 @@
+ obj-$(CONFIG_NVMEM_REBOOT_MODE) += nvmem-reboot-mode.o
+ obj-$(CONFIG_POWER_MLXBF) += pwr-mlxbf.o
+ obj-$(CONFIG_POWER_RESET_QEMU_VIRT_CTRL) += qemu-virt-ctrl.o
++obj-$(CONFIG_POWER_RESET_TDECK) += tdeck-poweroff.o
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -28,6 +28,14 @@
+ 		       0x60038024 0x4>;		/* USB frame number */
+ 	};
+ 
++	poweroff@60008000 {
++		compatible = "lilygo,t-deck-poweroff";
++		reg = <0x60008000 0x140		/* RTC_CNTL */
++		       0x60008400 0x100		/* RTC_IO */
++		       0x60008800 0x108		/* SENS */
++		       0x60004000 0x40>;	/* GPIO */
++	};
++
+ 	i2c0 {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+--- /dev/null
++++ b/drivers/power/reset/tdeck-poweroff.c
+@@ -0,0 +1,185 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Switches the LilyGO T-Deck off: no power for the display, keyboard, LoRa and
++ * SD card, and deep sleep for the ESP32-S3. A click on the trackball (GPIO0)
++ * starts it again, like a reset. The sequence is rtc_sleep_init() and
++ * rtc_sleep_start() of ESP-IDF with an EXT0 wakeup.
++ */
++
++#include <linux/bits.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/platform_device.h>
++#include <linux/reboot.h>
++
++/* RTC_CNTL */
++#define OPTIONS0		0x00
++#define STALL_PROCPU_C0		GENMASK(3, 2)
++#define BB_I2C_FORCE_PU		BIT(7)
++#define XTL_FORCE_PU		BIT(13)
++#define STATE0			0x18
++#define SLEEP_EN		BIT(31)
++#define ANA_CONF		0x34
++#define ANA_CONF_PU		(GENMASK(31, 30) | GENMASK(28, 27))
++#define WAKEUP_STATE		0x3c
++#define WAKEUP_ENA		GENMASK(31, 15)
++#define WAKEUP_EXT0		BIT(15)
++#define INT_CLR			0x4c
++#define EXT_WAKEUP_CONF		0x64
++#define EXT_WAKEUP0_HIGH	BIT(30)
++#define SLP_REJECT_CONF		0x68
++#define SLP_REJECT_ALL		GENMASK(31, 12)
++#define CLK_CONF		0x74
++#define CK8M_FORCE_PU		BIT(26)
++#define XTAL_FORCE_NOGATING	BIT(28)
++#define SDIO_CONF		0x7c
++#define SDIO_PD_EN		BIT(21)
++#define SDIO_FORCE		BIT(22)
++#define BIAS_CONF		0x80
++#define BIAS_DEEP_SLEEP		(14 << 18 | BIT(17) | BIT(16) | BIT(15) | BIT(14))
++#define BIAS_MASK		GENMASK(25, 14)
++#define REGULATOR		0x84
++#define REGULATOR_FORCE_PU	BIT(31)
++#define PWC			0x88
++#define PWC_PD_EN		BIT(20)
++#define DIG_PWC			0x90
++#define LSLP_MEM_FORCE_PU	BIT(4)
++#define WRAP_FORCE_PU		BIT(20)
++#define WRAP_PD_EN		BIT(31)
++#define DIG_ISO			0x94
++#define WRAP_FORCE_NOISO	BIT(31)
++#define SW_CPU_STALL		0xbc
++#define STALL_PROCPU_C1		GENMASK(31, 26)
++
++/* RTC_IO */
++#define TOUCH_PAD0		0x84
++#define PAD_IE			BIT(13)
++#define PAD_FUN_SEL		GENMASK(18, 17)
++#define PAD_MUX_RTC		BIT(19)
++#define PAD_PULL_UP		BIT(27)
++#define PAD_PULL_DOWN		BIT(28)
++#define EXT_WAKEUP0		0xdc
++#define EXT_WAKEUP0_SEL		GENMASK(31, 27)
++
++/* SENS */
++#define PERI_CLK_GATE		0x104
++#define IOMUX_CLK_EN		BIT(31)
++
++/* GPIO */
++#define OUT_CLEAR		0x0c
++#define OUT1_CLEAR		0x18
++#define IN			0x3c
++#define PIN_BUTTON		BIT(0)
++#define PIN_POWER		BIT(10)
++#define PIN1_BACKLIGHT		BIT(42 - 32)
++
++struct tdeck_off {
++	void __iomem *rtc;
++	void __iomem *io;
++	void __iomem *sens;
++	void __iomem *gpio;
++};
++
++static void tdeck_off_update(void __iomem *reg, u32 clear, u32 set)
++{
++	writel((readl(reg) & ~clear) | set, reg);
++}
++
++/* Interrupts are off and the drivers are shut down. */
++static int tdeck_off(struct sys_off_data *data)
++{
++	struct tdeck_off *off = data->cb_data;
++	void __iomem *rtc = off->rtc;
++	int i;
++
++	/* the radio firmware on the other core */
++	tdeck_off_update(rtc + SW_CPU_STALL, STALL_PROCPU_C1, 0x21 << 26);
++	tdeck_off_update(rtc + OPTIONS0, STALL_PROCPU_C0, 0x2 << 2);
++
++	writel(PIN1_BACKLIGHT, off->gpio + OUT1_CLEAR);
++	writel(PIN_POWER, off->gpio + OUT_CLEAR);
++
++	/* a button still held would start it again at once */
++	for (i = 0; i < 1000 && !(readl(off->gpio + IN) & PIN_BUTTON); i++)
++		mdelay(10);
++	mdelay(100);
++
++	/*
++	 * Only the pull-up of the RTC side works while asleep. That domain
++	 * stays on for it.
++	 */
++	tdeck_off_update(off->sens + PERI_CLK_GATE, 0, IOMUX_CLK_EN);
++	tdeck_off_update(off->io + TOUCH_PAD0, PAD_FUN_SEL | PAD_PULL_DOWN,
++			 PAD_MUX_RTC | PAD_IE | PAD_PULL_UP);
++	tdeck_off_update(off->io + EXT_WAKEUP0, EXT_WAKEUP0_SEL, 0);
++	tdeck_off_update(rtc + EXT_WAKEUP_CONF, EXT_WAKEUP0_HIGH, 0);
++	tdeck_off_update(rtc + PWC, PWC_PD_EN, 0);
++	mdelay(1);
++
++	tdeck_off_update(rtc + BIAS_CONF, BIAS_MASK, BIAS_DEEP_SLEEP);
++	tdeck_off_update(rtc + DIG_ISO, WRAP_FORCE_NOISO, 0);
++	tdeck_off_update(rtc + DIG_PWC, WRAP_FORCE_PU,
++			 WRAP_PD_EN | LSLP_MEM_FORCE_PU);
++	tdeck_off_update(rtc + ANA_CONF, ANA_CONF_PU, 0);
++	tdeck_off_update(rtc + REGULATOR, 0, REGULATOR_FORCE_PU);
++	tdeck_off_update(rtc + CLK_CONF, CK8M_FORCE_PU | XTAL_FORCE_NOGATING, 0);
++	tdeck_off_update(rtc + SDIO_CONF, SDIO_FORCE, SDIO_PD_EN);
++	tdeck_off_update(rtc + OPTIONS0, BB_I2C_FORCE_PU | XTL_FORCE_PU, 0);
++
++	tdeck_off_update(rtc + WAKEUP_STATE, WAKEUP_ENA, WAKEUP_EXT0);
++	tdeck_off_update(rtc + SLP_REJECT_CONF, SLP_REJECT_ALL, 0);
++	writel(BIT(1) | BIT(0), rtc + INT_CLR);
++
++	/*
++	 * These registers survive the sleep, and the chip starts on the other
++	 * core, so it must not stay stopped. It runs for a moment only.
++	 */
++	tdeck_off_update(rtc + SW_CPU_STALL, STALL_PROCPU_C1, 0);
++	tdeck_off_update(rtc + OPTIONS0, STALL_PROCPU_C0, 0);
++	tdeck_off_update(rtc + STATE0, 0, SLEEP_EN);
++	mdelay(1000);
++
++	return NOTIFY_DONE;
++}
++
++static int tdeck_off_probe(struct platform_device *pdev)
++{
++	struct device_node *np = pdev->dev.of_node;
++	struct tdeck_off *off;
++
++	off = devm_kzalloc(&pdev->dev, sizeof(*off), GFP_KERNEL);
++	if (!off)
++		return -ENOMEM;
++	off->rtc = of_iomap(np, 0);
++	off->io = of_iomap(np, 1);
++	off->sens = of_iomap(np, 2);
++	off->gpio = of_iomap(np, 3);
++	if (!off->rtc || !off->io || !off->sens || !off->gpio)
++		return -ENOMEM;
++
++	/* after sleeping the button still belongs to the RTC side */
++	tdeck_off_update(off->sens + PERI_CLK_GATE, 0, IOMUX_CLK_EN);
++	tdeck_off_update(off->io + TOUCH_PAD0, PAD_MUX_RTC, 0);
++
++	return devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_POWER_OFF,
++					     SYS_OFF_PRIO_DEFAULT, tdeck_off,
++					     off);
++}
++
++static const struct of_device_id tdeck_off_of_match[] = {
++	{ .compatible = "lilygo,t-deck-poweroff" },
++	{ }
++};
++
++static struct platform_driver tdeck_off_driver = {
++	.driver = {
++		.name = "tdeck-poweroff",
++		.of_match_table = tdeck_off_of_match,
++		.suppress_bind_attrs = true,
++	},
++	.probe = tdeck_off_probe,
++};
++builtin_platform_driver(tdeck_off_driver);
