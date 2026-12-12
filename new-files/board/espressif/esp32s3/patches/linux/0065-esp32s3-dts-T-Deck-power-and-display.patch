@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:03:56 +0100
+Subject: [PATCH] esp32s3 dts: T-Deck peripheral power and display
+
+GPIO 10 powers keyboard, display, LoRa and SD. The display is on SPI2 through
+the GPIO matrix; LoRa and SD share that bus and stay deselected.
+---
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -32,6 +32,21 @@
+ 			PIN(18) FUN0_20MA_IE_WPU		/* SDA */
+ 			PIN(8) FUN0_20MA_IE_WPU>;		/* SCL */
+ 	};
++	tdeck_gpio_pins: tdeck_gpio_pins {
++		pinctrl-single,pins = <
++			PIN(10) (FUN_SEL(1) | FUN_DRV_20MA)	/* peripheral power */
++			PIN(9) (FUN_SEL(1) | FUN_DRV_20MA)	/* LoRa CS */
++			PIN(39) (FUN_SEL(1) | FUN_DRV_20MA)	/* SD CS */
++			PIN(11) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT DC */
++			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)>;	/* TFT backlight */
++	};
++	spi2_pins: spi2_pins {
++		pinctrl-single,pins = <
++			PIN(12) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT CS */
++			PIN(40) (FUN_SEL(1) | FUN_DRV_40MA)	/* SCK */
++			PIN(41) (FUN_SEL(1) | FUN_DRV_40MA)	/* MOSI */
++			PIN(38) (FUN_SEL(1) | FUN_DRV_20MA | FUN_IE | FUN_WPU)>; /* MISO */
++	};
+ 	uart0_pins: uart0_pins {
+ 		pinctrl-single,pins = <
+ 			PIN(43) FUN0_20MA			/* U0TXD */
+@@ -39,8 +54,70 @@
+ 	};
+ };
+ 
++/* the SPI pins of the T-Deck are not the direct ones of SPI2 */
++&gpio_in_mux {
++	status = "ok";
++
++	spi2_in: spi2_in {
++		pinctrl-single,pins = <GPIO_FUNC_IN_SEL(102) (0x80 | 38)>;	/* FSPIQ */
++	};
++};
++
++&gpio_out_mux {
++	status = "ok";
++
++	spi2_out: spi2_out {
++		pinctrl-single,pins = <
++			GPIO_FUNC_OUT_SEL(12) 110	/* FSPICS0 */
++			GPIO_FUNC_OUT_SEL(40) 101	/* FSPICLK */
++			GPIO_FUNC_OUT_SEL(41) 103>;	/* FSPID */
++	};
++};
++
+ &gpio0 {
++	pinctrl-0 = <&tdeck_gpio_pins>;
++	pinctrl-names = "default";
++	status = "ok";
++
++	/* keyboard, display, LoRa and SD have no power without it */
++	power-hog {
++		gpio-hog;
++		gpios = <10 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "peripheral-power";
++	};
++	/* LoRa and SD share the SPI bus with the display, keep them off it */
++	lora-cs-hog {
++		gpio-hog;
++		gpios = <9 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "lora-cs";
++	};
++	sd-cs-hog {
++		gpio-hog;
++		gpios = <39 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "sd-cs";
++	};
++};
++
++&spi2 {
++	pinctrl-0 = <&spi2_pins &spi2_in &spi2_out>;
++	pinctrl-names = "default";
+ 	status = "ok";
++
++	display@0 {
++		compatible = "sitronix,st7789v";
++		reg = <0>;
++		spi-max-frequency = <40000000>;
++		spi-cpol;
++		spi-cpha;
++		dc-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
++		led-gpios = <&gpio0 42 GPIO_ACTIVE_HIGH>;
++		rotate = <270>;
++		buswidth = <8>;
++		fps = <20>;
++	};
+ };
+ 
+ &uart0 {
+--- a/arch/xtensa/boot/dts/esp32s3.dtsi
++++ b/arch/xtensa/boot/dts/esp32s3.dtsi
+@@ -8,7 +8,7 @@
+ 	interrupt-parent = <&pic>;
+ 
+ 	chosen {
+-		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=ttyS0,115200n8 console=ttyGS3 quiet rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
++		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=tty0 console=ttyS0,115200n8 console=ttyGS3 quiet rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
+ 	};
+ 
+ 	aliases {

@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 20:58:09 +0100
+Subject: [PATCH] fbtft: panel without a reset line, exact buffer
+
+The ST7789 of the T-Deck has no reset GPIO, so reset it by command.
+Without an MMU vzalloc() rounds the 150 KiB screen buffer up to 256 KiB.
+---
+--- a/drivers/staging/fbtft/fb_st7789v.c
++++ b/drivers/staging/fbtft/fb_st7789v.c
+@@ -146,6 +146,13 @@
+ 
+ 	par->fbtftops.reset(par);
+ 
++	/* no reset line: the panel may be freshly powered or still running */
++	if (!par->gpio.reset) {
++		msleep(20);
++		write_reg(par, MIPI_DCS_SOFT_RESET);
++		msleep(120);
++	}
++
+ 	rc = init_tearing_effect_line(par);
+ 	if (rc)
+ 		return rc;
+--- a/drivers/staging/fbtft/fbtft-core.c
++++ b/drivers/staging/fbtft/fbtft-core.c
+@@ -586,7 +586,8 @@
+ 		return NULL;
+ 
+ 	vmem_size = display->width * display->height * bpp / 8;
+-	vmem = vzalloc(vmem_size);
++	/* vzalloc() rounds up to a power of two without an MMU */
++	vmem = alloc_pages_exact(vmem_size, GFP_KERNEL | __GFP_ZERO);
+ 	if (!vmem)
+ 		goto release_framebuf;
+ 
+@@ -690,7 +691,7 @@
+ cleanup_deferred:
+ 	fb_deferred_io_cleanup(info);
+ release_screen_buffer:
+-	vfree(info->screen_buffer);
++	free_pages_exact(vmem, vmem_size);
+ release_framebuf:
+ 	framebuffer_release(info);
+ 	return NULL;
+@@ -709,7 +710,7 @@
+ 
+ 	kfree(par->txbuf.buf);
+ 	fb_deferred_io_cleanup(info);
+-	vfree(info->screen_buffer);
++	free_pages_exact(info->screen_buffer, info->fix.smem_len);
+ 	framebuffer_release(info);
+ }
+ EXPORT_SYMBOL(fbtft_framebuffer_release);

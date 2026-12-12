@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:03:56 +0100
+Subject: [PATCH] spi: esp32: make chip select follow set_cs
+
+SPI_MISC_REG reaches the pins only after SPI_UPDATE, so chip select stayed
+active between messages and a stray clock edge shifted every later byte.
+---
+--- a/drivers/spi/spi-esp32.c
++++ b/drivers/spi/spi-esp32.c
+@@ -159,6 +159,19 @@
+ 	return 0;
+ }
+ 
++static void esp32_spi_wait_bit(struct esp32_spi *spi, u32 bit)
++{
++	unsigned long timeout = jiffies + HZ;
++
++	while (esp32_spi_read(spi, SPI_CMD_REG) & bit) {
++		if (time_after(jiffies, timeout)) {
++			pr_warn("%s: timeout waiting for 0x%08x\n", __func__, bit);
++			return;
++		}
++		cpu_relax();
++	}
++}
++
+ static void esp32_spi_set_cs(struct spi_device *device, bool is_high)
+ {
+ 	struct esp32_spi *spi = spi_controller_get_devdata(device->controller);
+@@ -175,19 +188,10 @@
+ 		cr |= SPI_CK_IDLE_EDGE;
+ 
+ 	esp32_spi_write(spi, SPI_MISC_REG, cr);
+-}
+-
+-static void esp32_spi_wait_bit(struct esp32_spi *spi, u32 bit)
+-{
+-	unsigned long timeout = jiffies + HZ;
+ 
+-	while (esp32_spi_read(spi, SPI_CMD_REG) & bit) {
+-		if (time_after(jiffies, timeout)) {
+-			pr_warn("%s: timeout waiting for 0x%08x\n", __func__, bit);
+-			return;
+-		}
+-		cpu_relax();
+-	}
++	/* the pins only follow the register after an update */
++	esp32_spi_write(spi, SPI_CMD_REG, SPI_UPDATE);
++	esp32_spi_wait_bit(spi, SPI_UPDATE);
+ }
+ 
+ static void esp32_spi_prepare_transfer(struct esp32_spi *spi,
