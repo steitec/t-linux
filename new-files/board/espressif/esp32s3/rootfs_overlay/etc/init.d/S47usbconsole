@@ -3,7 +3,7 @@
 # init read the cramfs inittab before /etc was up. poke it
 case "$1" in
 start)
-	grep -q '^ttyGS3::' /etc/inittab && kill -HUP 1
+	grep -qE '^(ttyGS3|tty1)::' /etc/inittab && kill -HUP 1
 	;;
 esac
 exit 0

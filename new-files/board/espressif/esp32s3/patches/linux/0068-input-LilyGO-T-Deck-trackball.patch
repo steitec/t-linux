@@ -1,0 +1,249 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:14:03 +0100
+Subject: [PATCH] input: LilyGO T-Deck trackball
+
+Rolling gives arrow keys, two pulses per step, a click is Enter.
+---
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -175,6 +175,13 @@
+ 	  Say Y here for the keyboard of the LilyGO T-Deck with the
+ 	  T-Keyboard firmware on its ESP32-C3.
+ 
++config KEYBOARD_TDECK_TRACKBALL
++	bool "LilyGO T-Deck trackball"
++	depends on GPIOLIB && OF
++	help
++	  Say Y here for the trackball of the LilyGO T-Deck. Rolling gives
++	  arrow keys, a click is Enter.
++
+ config KEYBOARD_QT1070
+ 	tristate "Atmel AT42QT1070 Touch Sensor Chip"
+ 	depends on I2C
+--- a/drivers/input/keyboard/Makefile
++++ b/drivers/input/keyboard/Makefile
+@@ -56,6 +56,7 @@
+ obj-$(CONFIG_KEYBOARD_PXA27x)		+= pxa27x_keypad.o
+ obj-$(CONFIG_KEYBOARD_QT1050)           += qt1050.o
+ obj-$(CONFIG_KEYBOARD_TDECK)		+= tdeck-kbd.o
++obj-$(CONFIG_KEYBOARD_TDECK_TRACKBALL)	+= tdeck-trackball.o
+ obj-$(CONFIG_KEYBOARD_QT1070)           += qt1070.o
+ obj-$(CONFIG_KEYBOARD_QT2160)		+= qt2160.o
+ obj-$(CONFIG_KEYBOARD_SAMSUNG)		+= samsung-keypad.o
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -11,6 +11,15 @@
+ 		reg = <0x3d800000 0x00800000>;
+ 	};
+ 
++	trackball {
++		compatible = "lilygo,t-deck-trackball";
++		up-gpios = <&gpio0 3 GPIO_ACTIVE_LOW>;
++		down-gpios = <&gpio0 15 GPIO_ACTIVE_LOW>;
++		left-gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
++		right-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
++		button-gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
++	};
++
+ 	i2c0 {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+@@ -45,7 +54,12 @@
+ 			PIN(9) (FUN_SEL(1) | FUN_DRV_20MA)	/* LoRa CS */
+ 			PIN(39) (FUN_SEL(1) | FUN_DRV_20MA)	/* SD CS */
+ 			PIN(11) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT DC */
+-			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)>;	/* TFT backlight */
++			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT backlight */
++			PIN(3) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* trackball up */
++			PIN(15) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* down */
++			PIN(1) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* left */
++			PIN(2) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* right */
++			PIN(0) (FUN_SEL(1) | FUN_IE | FUN_WPU)>;	/* click */
+ 	};
+ 	spi2_pins: spi2_pins {
+ 		pinctrl-single,pins = <
+--- /dev/null
++++ b/drivers/input/keyboard/tdeck-trackball.c
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Trackball of the LilyGO T-Deck: one pulse line per direction and a button.
++ * Rolling gives arrow keys, the button is Enter.
++ */
++
++#include <linux/gpio/consumer.h>
++#include <linux/input.h>
++#include <linux/interrupt.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/spinlock.h>
++#include <linux/workqueue.h>
++
++#define PULSES_PER_STEP		2
++#define PAUSE_MS		300	/* a lone pulse is forgotten after this */
++#define DEBOUNCE_MS		20
++#define SETTLE_MS		150	/* no rolling right after a click */
++
++enum { UP, DOWN, LEFT, RIGHT, DIRECTIONS };
++
++static const struct {
++	const char *name;
++	unsigned int key;
++} directions[DIRECTIONS] = {
++	[UP]	= { "up", KEY_UP },
++	[DOWN]	= { "down", KEY_DOWN },
++	[LEFT]	= { "left", KEY_LEFT },
++	[RIGHT]	= { "right", KEY_RIGHT },
++};
++
++struct tdeck_ball {
++	struct input_dev *input;
++	struct gpio_desc *button;
++	struct delayed_work button_work;
++	spinlock_t lock;		/* everything below */
++	int irq[DIRECTIONS];
++	unsigned int pulses[DIRECTIONS];
++	unsigned long last_pulse;
++	unsigned long quiet_until;
++	bool pressed;
++};
++
++static irqreturn_t tdeck_ball_pulse(int irq, void *data)
++{
++	struct tdeck_ball *ball = data;
++	unsigned long flags;
++	int i, key = 0;
++
++	spin_lock_irqsave(&ball->lock, flags);
++	if (ball->pressed || time_before(jiffies, ball->quiet_until))
++		goto out;
++	if (time_after(jiffies, ball->last_pulse + msecs_to_jiffies(PAUSE_MS)))
++		memset(ball->pulses, 0, sizeof(ball->pulses));
++	ball->last_pulse = jiffies;
++
++	for (i = 0; i < DIRECTIONS; i++)
++		if (irq == ball->irq[i] && ++ball->pulses[i] >= PULSES_PER_STEP)
++			key = directions[i].key;
++	if (key)
++		memset(ball->pulses, 0, sizeof(ball->pulses));
++out:
++	spin_unlock_irqrestore(&ball->lock, flags);
++
++	if (key) {
++		input_report_key(ball->input, key, 1);
++		input_sync(ball->input);
++		input_report_key(ball->input, key, 0);
++		input_sync(ball->input);
++	}
++	return IRQ_HANDLED;
++}
++
++static void tdeck_ball_button_work(struct work_struct *work)
++{
++	struct tdeck_ball *ball = container_of(work, struct tdeck_ball,
++					       button_work.work);
++	bool pressed = gpiod_get_value_cansleep(ball->button) > 0;
++
++	spin_lock_irq(&ball->lock);
++	ball->pressed = pressed;
++	ball->quiet_until = jiffies + msecs_to_jiffies(SETTLE_MS);
++	spin_unlock_irq(&ball->lock);
++
++	input_report_key(ball->input, KEY_ENTER, pressed);
++	input_sync(ball->input);
++}
++
++static irqreturn_t tdeck_ball_button(int irq, void *data)
++{
++	struct tdeck_ball *ball = data;
++
++	mod_delayed_work(system_percpu_wq, &ball->button_work,
++			 msecs_to_jiffies(DEBOUNCE_MS));
++	return IRQ_HANDLED;
++}
++
++static void tdeck_ball_cancel(void *data)
++{
++	struct tdeck_ball *ball = data;
++
++	cancel_delayed_work_sync(&ball->button_work);
++}
++
++static int tdeck_ball_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct tdeck_ball *ball;
++	struct input_dev *input;
++	struct gpio_desc *gpio;
++	int i, irq, ret;
++
++	ball = devm_kzalloc(dev, sizeof(*ball), GFP_KERNEL);
++	input = devm_input_allocate_device(dev);
++	if (!ball || !input)
++		return -ENOMEM;
++
++	ball->input = input;
++	ball->last_pulse = jiffies;
++	ball->quiet_until = jiffies;
++	spin_lock_init(&ball->lock);
++	INIT_DELAYED_WORK(&ball->button_work, tdeck_ball_button_work);
++
++	input->name = "T-Deck trackball";
++	input->id.bustype = BUS_HOST;
++	input_set_capability(input, EV_KEY, KEY_ENTER);
++	for (i = 0; i < DIRECTIONS; i++)
++		input_set_capability(input, EV_KEY, directions[i].key);
++	ret = input_register_device(input);
++	if (ret)
++		return ret;
++
++	ret = devm_add_action_or_reset(dev, tdeck_ball_cancel, ball);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < DIRECTIONS; i++) {
++		gpio = devm_gpiod_get(dev, directions[i].name, GPIOD_IN);
++		if (IS_ERR(gpio))
++			return dev_err_probe(dev, PTR_ERR(gpio), "%s gpio\n",
++					     directions[i].name);
++		irq = gpiod_to_irq(gpio);
++		if (irq < 0)
++			return irq;
++		ball->irq[i] = irq;
++		ret = devm_request_irq(dev, irq, tdeck_ball_pulse,
++				       IRQF_TRIGGER_FALLING,
++				       directions[i].name, ball);
++		if (ret)
++			return ret;
++	}
++
++	ball->button = devm_gpiod_get(dev, "button", GPIOD_IN);
++	if (IS_ERR(ball->button))
++		return dev_err_probe(dev, PTR_ERR(ball->button), "button gpio\n");
++	irq = gpiod_to_irq(ball->button);
++	if (irq < 0)
++		return irq;
++	return devm_request_irq(dev, irq, tdeck_ball_button,
++				IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
++				"trackball", ball);
++}
++
++static const struct of_device_id tdeck_ball_of_match[] = {
++	{ .compatible = "lilygo,t-deck-trackball" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, tdeck_ball_of_match);
++
++static struct platform_driver tdeck_ball_driver = {
++	.driver = {
++		.name = "tdeck-trackball",
++		.of_match_table = tdeck_ball_of_match,
++	},
++	.probe = tdeck_ball_probe,
++};
++module_platform_driver(tdeck_ball_driver);
++
++MODULE_DESCRIPTION("LilyGO T-Deck trackball driver");
++MODULE_LICENSE("GPL");
