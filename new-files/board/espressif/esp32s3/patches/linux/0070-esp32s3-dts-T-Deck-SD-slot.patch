@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:28:20 +0100
+Subject: [PATCH] esp32s3 dts: T-Deck SD slot
+
+On SPI2 with the display, chip select on GPIO 39, no card detect.
+---
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -52,7 +52,6 @@
+ 		pinctrl-single,pins = <
+ 			PIN(10) (FUN_SEL(1) | FUN_DRV_20MA)	/* peripheral power */
+ 			PIN(9) (FUN_SEL(1) | FUN_DRV_20MA)	/* LoRa CS */
+-			PIN(39) (FUN_SEL(1) | FUN_DRV_20MA)	/* SD CS */
+ 			PIN(11) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT DC */
+ 			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT backlight */
+ 			PIN(3) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* trackball up */
+@@ -64,6 +63,7 @@
+ 	spi2_pins: spi2_pins {
+ 		pinctrl-single,pins = <
+ 			PIN(12) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT CS */
++			PIN(39) (FUN_SEL(1) | FUN_DRV_20MA)	/* SD CS */
+ 			PIN(40) (FUN_SEL(1) | FUN_DRV_40MA)	/* SCK */
+ 			PIN(41) (FUN_SEL(1) | FUN_DRV_40MA)	/* MOSI */
+ 			PIN(38) (FUN_SEL(1) | FUN_DRV_20MA | FUN_IE | FUN_WPU)>; /* MISO */
+@@ -90,6 +90,7 @@
+ 	spi2_out: spi2_out {
+ 		pinctrl-single,pins = <
+ 			GPIO_FUNC_OUT_SEL(12) 110	/* FSPICS0 */
++			GPIO_FUNC_OUT_SEL(39) 111	/* FSPICS1 */
+ 			GPIO_FUNC_OUT_SEL(40) 101	/* FSPICLK */
+ 			GPIO_FUNC_OUT_SEL(41) 103>;	/* FSPID */
+ 	};
+@@ -107,19 +108,13 @@
+ 		output-high;
+ 		line-name = "peripheral-power";
+ 	};
+-	/* LoRa and SD share the SPI bus with the display, keep them off it */
++	/* LoRa shares the SPI bus with the display and SD, keep it off */
+ 	lora-cs-hog {
+ 		gpio-hog;
+ 		gpios = <9 GPIO_ACTIVE_HIGH>;
+ 		output-high;
+ 		line-name = "lora-cs";
+ 	};
+-	sd-cs-hog {
+-		gpio-hog;
+-		gpios = <39 GPIO_ACTIVE_HIGH>;
+-		output-high;
+-		line-name = "sd-cs";
+-	};
+ };
+ 
+ &spi2 {
+@@ -139,6 +134,13 @@
+ 		buswidth = <8>;
+ 		fps = <20>;
+ 	};
++
++	mmc@1 {
++		compatible = "mmc-spi-slot";
++		reg = <1>;
++		spi-max-frequency = <20000000>;
++		voltage-ranges = <3200 3400>;
++	};
+ };
+ 
+ &uart0 {

@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:28:20 +0100
+Subject: [PATCH] spi: esp32: share the bus between devices
+
+Set the idle clock level before chip select, keep a held chip select held,
+leave it high for a transfer with SPI_CS_HIGH, and fix the divider for slow
+clocks: 400 kHz gave 3 MHz.
+---
+--- a/drivers/spi/spi-esp32.c
++++ b/drivers/spi/spi-esp32.c
+@@ -127,12 +127,31 @@
+ 			SPI_BUF_AFIFO_RST);
+ }
+ 
++static void esp32_spi_wait_bit(struct esp32_spi *spi, u32 bit)
++{
++	unsigned long timeout = jiffies + HZ;
++
++	while (esp32_spi_read(spi, SPI_CMD_REG) & bit) {
++		if (time_after(jiffies, timeout)) {
++			pr_warn("%s: timeout waiting for 0x%08x\n", __func__, bit);
++			return;
++		}
++		cpu_relax();
++	}
++}
++
++/* SPI_MISC_REG only reaches the pins with an update */
++static void esp32_spi_update(struct esp32_spi *spi)
++{
++	esp32_spi_write(spi, SPI_CMD_REG, SPI_UPDATE);
++	esp32_spi_wait_bit(spi, SPI_UPDATE);
++}
++
+ static int
+ esp32_spi_prepare_message(struct spi_controller *host, struct spi_message *msg)
+ {
+ 	struct esp32_spi *spi = spi_controller_get_devdata(host);
+ 	struct spi_device *device = msg->spi;
+-	u8 cs = spi_get_chipselect(device, 0);
+ 	u32 cr;
+ 
+ 	/* SPI_USER1_REG */
+@@ -147,51 +166,35 @@
+ 
+ 	esp32_spi_write(spi, SPI_CTRL_REG, cr);
+ 
+-	/* SPI_MISC_REG */
+-	cr = //SPI_CS_KEEP_ACTIVE |
+-		//FIELD_PREP(SPI_MASTER_CS_POL, BIT(cs)) |
+-		(SPI_CS_DIS ^ BIT(cs));
++	/* chip select is still held from the previous message */
++	if (esp32_spi_read(spi, SPI_MISC_REG) & SPI_CS_KEEP_ACTIVE)
++		return 0;
+ 
++	/* the clock must idle at the level of this device before its CS */
++	cr = SPI_CS_DIS;
+ 	if (device->mode & SPI_CPOL)
+ 		cr |= SPI_CK_IDLE_EDGE;
+ 
+ 	esp32_spi_write(spi, SPI_MISC_REG, cr);
++	esp32_spi_update(spi);
+ 	return 0;
+ }
+ 
+-static void esp32_spi_wait_bit(struct esp32_spi *spi, u32 bit)
+-{
+-	unsigned long timeout = jiffies + HZ;
+-
+-	while (esp32_spi_read(spi, SPI_CMD_REG) & bit) {
+-		if (time_after(jiffies, timeout)) {
+-			pr_warn("%s: timeout waiting for 0x%08x\n", __func__, bit);
+-			return;
+-		}
+-		cpu_relax();
+-	}
+-}
+-
+ static void esp32_spi_set_cs(struct spi_device *device, bool is_high)
+ {
+ 	struct esp32_spi *spi = spi_controller_get_devdata(device->controller);
+-	u8 cs = spi_get_chipselect(device, 0);
+-	u32 cr = is_high ? 0 : SPI_CS_KEEP_ACTIVE;
++	u32 cr = SPI_CS_DIS;
+ 
+-	/* SPI_MISC_REG */
+-	cr |= (SPI_CS_DIS ^ BIT(cs));
+-
+-	if (device->mode & SPI_CS_HIGH)
+-		cr |= FIELD_PREP(SPI_MASTER_CS_POL, BIT(cs));
++	/* a disabled chip select is high, also during a transfer */
++	if (!is_high)
++		cr = (SPI_CS_DIS ^ BIT(spi_get_chipselect(device, 0))) |
++			SPI_CS_KEEP_ACTIVE;
+ 
+ 	if (device->mode & SPI_CPOL)
+ 		cr |= SPI_CK_IDLE_EDGE;
+ 
+ 	esp32_spi_write(spi, SPI_MISC_REG, cr);
+-
+-	/* the pins only follow the register after an update */
+-	esp32_spi_write(spi, SPI_CMD_REG, SPI_UPDATE);
+-	esp32_spi_wait_bit(spi, SPI_UPDATE);
++	esp32_spi_update(spi);
+ }
+ 
+ static void esp32_spi_prepare_transfer(struct esp32_spi *spi,
+@@ -209,8 +212,11 @@
+ 		u32 clkdiv = 1;
+ 
+ 		if (clkcnt && !FIELD_FIT(SPI_CLKCNT_N, clkcnt)) {
+-			clkdiv = t->speed_hz / FIELD_MAX(SPI_CLKCNT_N);
++			clkdiv = DIV_ROUND_UP(spi_clock, t->speed_hz *
++					      (FIELD_MAX(SPI_CLKCNT_N) + 1));
++			clkdiv = min_t(u32, clkdiv, FIELD_MAX(SPI_CLKDIV_PRE) + 1);
+ 			clkcnt = DIV_ROUND_UP(spi_clock, t->speed_hz * clkdiv) - 1;
++			clkcnt = min_t(u32, clkcnt, FIELD_MAX(SPI_CLKCNT_N));
+ 		}
+ 		if (!clkcnt)
+ 			clkcnt = 1;

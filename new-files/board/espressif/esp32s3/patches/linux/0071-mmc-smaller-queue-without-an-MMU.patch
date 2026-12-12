@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:44:49 +0100
+Subject: [PATCH] mmc: smaller queue without an MMU
+
+64 requests with 128 segments each are prepared for a card, 192 KiB more than
+with 4 and 16 (MemFree on the T-Deck, 3296 and 3488 kB).
+---
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -419,7 +419,7 @@
+ }
+ 
+ /* Set queue depth to get a reasonable value for q->nr_requests */
+-#define MMC_QUEUE_DEPTH 64
++#define MMC_QUEUE_DEPTH (IS_ENABLED(CONFIG_MMU) ? 64 : 4)
+ 
+ /**
+  * mmc_init_queue - initialise a queue structure.
+--- a/drivers/mmc/host/mmc_spi.c
++++ b/drivers/mmc/host/mmc_spi.c
+@@ -1191,7 +1191,8 @@
+ 
+ 	mmc->ops = &mmc_spi_ops;
+ 	mmc->max_blk_size = MMC_SPI_BLOCKSIZE;
+-	mmc->max_segs = MMC_SPI_BLOCKSATONCE;
++	/* a table of this size is kept for every request in the queue */
++	mmc->max_segs = IS_ENABLED(CONFIG_MMU) ? MMC_SPI_BLOCKSATONCE : 16;
+ 	mmc->max_req_size = MMC_SPI_BLOCKSATONCE * MMC_SPI_BLOCKSIZE;
+ 	mmc->max_blk_count = MMC_SPI_BLOCKSATONCE;
+ 
