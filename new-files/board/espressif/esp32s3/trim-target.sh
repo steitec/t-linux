@@ -33,4 +33,8 @@ if [ -f "$1/etc/inittab" ]; then
 	grep -q '^#\?ttyGS3::' "$1/etc/inittab" ||
 		sed -i '/^console::respawn:/a #ttyGS3::respawn:/sbin/getty -L ttyGS3 0 vt100' \
 			"$1/etc/inittab"
+	# login on the display of the T-Deck
+	grep -q '^#\?tty1::' "$1/etc/inittab" ||
+		sed -i '/^console::respawn:/a tty1::respawn:/sbin/getty -L tty1 0 linux' \
+			"$1/etc/inittab"
 fi

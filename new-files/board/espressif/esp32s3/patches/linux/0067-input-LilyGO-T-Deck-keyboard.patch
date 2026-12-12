@@ -1,0 +1,357 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:08:41 +0100
+Subject: [PATCH] input: LilyGO T-Deck keyboard
+
+An ESP32-C3 on I2C with the T-Keyboard firmware, polled in its event mode.
+There is no interrupt line.
+---
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -168,6 +168,13 @@
+ 	  To compile this driver as a module, choose M here:
+ 	  the module will be called qt1050
+ 
++config KEYBOARD_TDECK
++	tristate "LilyGO T-Deck keyboard"
++	depends on I2C
++	help
++	  Say Y here for the keyboard of the LilyGO T-Deck with the
++	  T-Keyboard firmware on its ESP32-C3.
++
+ config KEYBOARD_QT1070
+ 	tristate "Atmel AT42QT1070 Touch Sensor Chip"
+ 	depends on I2C
+--- a/drivers/input/keyboard/Makefile
++++ b/drivers/input/keyboard/Makefile
+@@ -55,6 +55,7 @@
+ obj-$(CONFIG_KEYBOARD_PMIC8XXX)		+= pmic8xxx-keypad.o
+ obj-$(CONFIG_KEYBOARD_PXA27x)		+= pxa27x_keypad.o
+ obj-$(CONFIG_KEYBOARD_QT1050)           += qt1050.o
++obj-$(CONFIG_KEYBOARD_TDECK)		+= tdeck-kbd.o
+ obj-$(CONFIG_KEYBOARD_QT1070)           += qt1070.o
+ obj-$(CONFIG_KEYBOARD_QT2160)		+= qt2160.o
+ obj-$(CONFIG_KEYBOARD_SAMSUNG)		+= samsung-keypad.o
+--- /dev/null
++++ b/drivers/input/keyboard/tdeck-kbd.c
+@@ -0,0 +1,302 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Keyboard of the LilyGO T-Deck: an ESP32-C3 on I2C with the T-Keyboard
++ * firmware (https://github.com/steitec/t-keyboard), used in its event mode.
++ *
++ * The keys are translated to a US keyboard, so the keymap of the kernel fits:
++ * SYM gives the printed symbols, SYM+Shift the ones a shell needs and the
++ * keyboard lacks. ALT is Ctrl, the microphone key is Esc.
++ */
++
++#include <linux/i2c.h>
++#include <linux/input.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++
++#define CMD_BACKLIGHT		0x01
++#define CMD_EVENT_MODE		0x07
++#define CMD_VERSION		0x08
++#define VERSION_MAGIC		0xc3
++
++#define EV_RELEASED		0x80
++#define EV_OVERFLOW		0x7f
++
++#define KEY_COUNT		35
++#define POLL_MS			20
++#define RETRY_MS		250
++#define MAX_ERRORS		10
++#define EVENTS_PER_POLL		16
++
++/* numbers of the keys that are not translated by the tables */
++#define TD_SYM			2
++#define TD_ALT			4
++#define TD_LSHIFT		13
++#define TD_RSHIFT		17
++#define TD_DOLLAR		32
++
++#define S(code)			((code) | 0x8000)	/* with Shift */
++#define CODE(v)			((v) & 0x7fff)
++
++static const u16 base_keys[KEY_COUNT] = {
++	KEY_Q, KEY_W, 0, KEY_A, 0, KEY_SPACE, KEY_ESC,
++	KEY_E, KEY_S, KEY_D, KEY_P, KEY_X, KEY_Z, 0,
++	KEY_R, KEY_G, KEY_T, 0, KEY_V, KEY_C, KEY_F,
++	KEY_U, KEY_H, KEY_Y, KEY_ENTER, KEY_B, KEY_N, KEY_J,
++	KEY_O, KEY_L, KEY_I, KEY_BACKSPACE, S(KEY_4), KEY_M, KEY_K,
++};
++
++/* as printed; plus Tab on Space and Delete on Backspace */
++static const u16 sym_keys[KEY_COUNT] = {
++	S(KEY_3), KEY_1, 0, S(KEY_8), 0, KEY_TAB, KEY_0,
++	KEY_2, KEY_4, KEY_5, S(KEY_2), KEY_8, KEY_7, 0,
++	KEY_3, KEY_SLASH, S(KEY_9), 0, S(KEY_SLASH), KEY_9, KEY_6,
++	S(KEY_MINUS), S(KEY_SEMICOLON), S(KEY_0), KEY_ENTER, S(KEY_1),
++	KEY_COMMA, KEY_SEMICOLON,
++	S(KEY_EQUAL), S(KEY_APOSTROPHE), KEY_MINUS, KEY_DELETE, 0,
++	KEY_DOT, KEY_APOSTROPHE,
++};
++
++/* 0: same as with SYM alone */
++static const u16 sym_shift_keys[KEY_COUNT] = {
++	[0] = S(KEY_GRAVE),		/* q # -> ~ */
++	[1] = S(KEY_BACKSLASH),		/* w 1 -> | */
++	[7] = S(KEY_6),			/* e 2 -> ^ */
++	[14] = S(KEY_5),		/* r 3 -> % */
++	[16] = KEY_LEFTBRACE,		/* t ( -> [ */
++	[23] = KEY_RIGHTBRACE,		/* y ) -> ] */
++	[21] = KEY_EQUAL,		/* u _ -> = */
++	[30] = S(KEY_COMMA),		/* i - -> < */
++	[28] = S(KEY_DOT),		/* o + -> > */
++	[10] = S(KEY_7),		/* p @ -> & */
++	[15] = KEY_BACKSLASH,		/* g / -> \ */
++	[22] = S(KEY_LEFTBRACE),	/* h : -> { */
++	[27] = S(KEY_RIGHTBRACE),	/* j ; -> } */
++	[34] = KEY_GRAVE,		/* k ' -> ` */
++};
++
++struct tdeck_kbd {
++	struct i2c_client *client;
++	struct input_dev *input;
++	unsigned long next_try;
++	unsigned int errors;
++	bool ready;
++	bool complained;
++	bool sym, lshift, rshift;
++	bool light;
++	u16 down[KEY_COUNT];		/* code reported for a held key */
++};
++
++static int tdeck_send(struct tdeck_kbd *kbd, const u8 *buf, int len)
++{
++	int ret = i2c_master_send(kbd->client, buf, len);
++
++	return ret == len ? 0 : ret < 0 ? ret : -EIO;
++}
++
++static int tdeck_recv(struct tdeck_kbd *kbd, u8 *buf, int len)
++{
++	int ret = i2c_master_recv(kbd->client, buf, len);
++
++	return ret == len ? 0 : ret < 0 ? ret : -EIO;
++}
++
++static void tdeck_release_all(struct tdeck_kbd *kbd)
++{
++	int i;
++
++	for (i = 0; i < KEY_COUNT; i++) {
++		if (kbd->down[i])
++			input_report_key(kbd->input, kbd->down[i], 0);
++		kbd->down[i] = 0;
++	}
++	kbd->sym = false;
++	kbd->lshift = false;
++	kbd->rshift = false;
++	input_report_key(kbd->input, KEY_LEFTSHIFT, 0);
++	input_sync(kbd->input);
++}
++
++/* The C3 boots next to us and may be updated at runtime, so keep trying. */
++static void tdeck_connect(struct tdeck_kbd *kbd)
++{
++	static const u8 version = CMD_VERSION, event_mode = CMD_EVENT_MODE;
++	u8 reply[2];
++
++	if (time_before(jiffies, kbd->next_try))
++		return;
++	kbd->next_try = jiffies + msecs_to_jiffies(RETRY_MS);
++
++	if (tdeck_send(kbd, &version, 1) || tdeck_recv(kbd, reply, 2))
++		return;
++	if (reply[0] != VERSION_MAGIC) {
++		if (!kbd->complained)
++			dev_warn(&kbd->client->dev,
++				 "no T-Keyboard firmware, keys will not work\n");
++		kbd->complained = true;
++		return;
++	}
++	if (tdeck_send(kbd, &event_mode, 1))
++		return;
++
++	dev_info(&kbd->client->dev, "T-Keyboard, protocol %u\n", reply[1]);
++	kbd->errors = 0;
++	kbd->ready = true;
++}
++
++static void tdeck_toggle_light(struct tdeck_kbd *kbd)
++{
++	u8 cmd[2] = { CMD_BACKLIGHT, kbd->light ? 0 : 0xff };
++
++	if (!tdeck_send(kbd, cmd, sizeof(cmd)))
++		kbd->light = !kbd->light;
++}
++
++static void tdeck_key(struct tdeck_kbd *kbd, unsigned int key, bool pressed)
++{
++	struct input_dev *input = kbd->input;
++	bool shift;
++	u16 v;
++
++	switch (key) {
++	case TD_SYM:
++		kbd->sym = pressed;
++		return;
++	case TD_ALT:
++		input_report_key(input, KEY_LEFTCTRL, pressed);
++		kbd->down[key] = pressed ? KEY_LEFTCTRL : 0;
++		input_sync(input);
++		return;
++	case TD_LSHIFT:
++		kbd->lshift = pressed;
++		break;
++	case TD_RSHIFT:
++		kbd->rshift = pressed;
++		break;
++	}
++	shift = kbd->lshift || kbd->rshift;
++
++	if (pressed && key != TD_LSHIFT && key != TD_RSHIFT) {
++		if (kbd->sym && key == TD_DOLLAR) {
++			tdeck_toggle_light(kbd);
++			return;
++		}
++		v = base_keys[key];
++		if (kbd->sym) {
++			v = sym_keys[key];
++			if (shift && sym_shift_keys[key])
++				v = sym_shift_keys[key];
++			shift = false;
++		}
++		/* stays like this until a key changes, for the autorepeat */
++		input_report_key(input, KEY_LEFTSHIFT, shift || v != CODE(v));
++		input_sync(input);
++		input_report_key(input, CODE(v), 1);
++		kbd->down[key] = CODE(v);
++	} else {
++		if (kbd->down[key])
++			input_report_key(input, kbd->down[key], 0);
++		kbd->down[key] = 0;
++		input_sync(input);
++		input_report_key(input, KEY_LEFTSHIFT, shift);
++	}
++	input_sync(input);
++}
++
++static void tdeck_poll(struct input_dev *input)
++{
++	struct tdeck_kbd *kbd = input_get_drvdata(input);
++	int i;
++	u8 ev;
++
++	if (!kbd->ready) {
++		tdeck_connect(kbd);
++		return;
++	}
++
++	for (i = 0; i < EVENTS_PER_POLL; i++) {
++		if (tdeck_recv(kbd, &ev, 1)) {
++			if (++kbd->errors >= MAX_ERRORS) {
++				kbd->ready = false;
++				tdeck_release_all(kbd);
++			}
++			return;
++		}
++		kbd->errors = 0;
++		if (!ev)
++			return;
++		if ((ev & ~EV_RELEASED) == EV_OVERFLOW) {
++			tdeck_release_all(kbd);
++			continue;
++		}
++		ev--;
++		if ((ev & ~EV_RELEASED) < KEY_COUNT)
++			tdeck_key(kbd, ev & ~EV_RELEASED, !(ev & EV_RELEASED));
++	}
++}
++
++static void tdeck_set_keys(struct input_dev *input, const u16 *keys)
++{
++	int i;
++
++	for (i = 0; i < KEY_COUNT; i++)
++		if (keys[i])
++			input_set_capability(input, EV_KEY, CODE(keys[i]));
++}
++
++static int tdeck_probe(struct i2c_client *client)
++{
++	struct tdeck_kbd *kbd;
++	struct input_dev *input;
++	int ret;
++
++	kbd = devm_kzalloc(&client->dev, sizeof(*kbd), GFP_KERNEL);
++	input = devm_input_allocate_device(&client->dev);
++	if (!kbd || !input)
++		return -ENOMEM;
++
++	kbd->client = client;
++	kbd->input = input;
++	kbd->next_try = jiffies;
++
++	input->name = "T-Deck keyboard";
++	input->id.bustype = BUS_I2C;
++	tdeck_set_keys(input, base_keys);
++	tdeck_set_keys(input, sym_keys);
++	tdeck_set_keys(input, sym_shift_keys);
++	input_set_capability(input, EV_KEY, KEY_LEFTSHIFT);
++	input_set_capability(input, EV_KEY, KEY_LEFTCTRL);
++	__set_bit(EV_REP, input->evbit);
++	input_set_drvdata(input, kbd);
++
++	ret = input_setup_polling(input, tdeck_poll);
++	if (ret)
++		return ret;
++	input_set_poll_interval(input, POLL_MS);
++
++	return input_register_device(input);
++}
++
++static const struct of_device_id tdeck_of_match[] = {
++	{ .compatible = "lilygo,t-deck-keyboard" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, tdeck_of_match);
++
++static const struct i2c_device_id tdeck_id[] = {
++	{ "t-deck-keyboard" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, tdeck_id);
++
++static struct i2c_driver tdeck_driver = {
++	.driver = {
++		.name = "tdeck-kbd",
++		.of_match_table = tdeck_of_match,
++	},
++	.probe = tdeck_probe,
++	.id_table = tdeck_id,
++};
++module_i2c_driver(tdeck_driver);
++
++MODULE_DESCRIPTION("LilyGO T-Deck keyboard driver");
++MODULE_LICENSE("GPL");
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -19,8 +19,15 @@
+ 		sda-gpios = <&gpio0 18 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+ 		scl-gpios = <&gpio0 8 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+ 
++		i2c-gpio,delay-us = <5>;
++
+ 		pinctrl-0 = <&i2c0_pins>;
+ 		pinctrl-names = "default";
++
++		keyboard@55 {
++			compatible = "lilygo,t-deck-keyboard";
++			reg = <0x55>;
++		};
+ 	};
+ };
+ 
