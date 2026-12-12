@@ -1,0 +1,80 @@
+From da3e2bf329e5246e686ca93824ef6a3a606b856f Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:37:41 +0100
+Subject: [PATCH] esp32s3 dts: T-Deck pins, console on USB
+
+I2C is on GPIO 18/8. GPIO 10 to 13 are peripheral power, TFT DC, TFT CS and LoRa,
+so the SPI2 pins of the DevKit must go. UART0 is wired to the GPS of the T-Deck
+Plus, so /dev/console is the USB port.
+---
+ arch/xtensa/boot/dts/esp32s3-devkit-c1.dts | 26 ++++------------------
+ arch/xtensa/boot/dts/esp32s3.dtsi          |  2 +-
+ 2 files changed, 5 insertions(+), 23 deletions(-)
+
+diff --git a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+index d83dd32..51bc73e 100644
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -16,8 +16,8 @@
+ 		#size-cells = <0>;
+ 		compatible = "i2c-gpio";
+ 
+-		sda-gpios = <&gpio0 6 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+-		scl-gpios = <&gpio0 7 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		sda-gpios = <&gpio0 18 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&gpio0 8 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+ 
+ 		pinctrl-0 = <&i2c0_pins>;
+ 		pinctrl-names = "default";
+@@ -29,15 +29,8 @@
+ 
+ 	i2c0_pins: i2c0_pins {
+ 		pinctrl-single,pins = <
+-			PIN(6) FUN0_20MA_IE_WPU			/* SDA */
+-			PIN(7) FUN0_20MA_IE_WPU>;		/* SCL */
+-	};
+-	spi2_pins: spi2_pins {
+-		pinctrl-single,pins = <
+-			PIN(10) (FUN_SEL(4) | FUN_DRV_20MA)	/* CS0 */
+-			PIN(11) (FUN_SEL(4) | FUN_DRV_40MA)	/* MOSI */
+-			PIN(12) (FUN_SEL(4) | FUN_DRV_40MA)	/* SCK */
+-			PIN(13) (FUN_SEL(4) | FUN0_20MA_IE_WPU)>;/* MISO */
++			PIN(18) FUN0_20MA_IE_WPU		/* SDA */
++			PIN(8) FUN0_20MA_IE_WPU>;		/* SCL */
+ 	};
+ 	uart0_pins: uart0_pins {
+ 		pinctrl-single,pins = <
+@@ -56,17 +49,6 @@
+ 	status = "ok";
+ };
+ 
+-&spi2 {
+-	pinctrl-0 = <&spi2_pins>;
+-	pinctrl-names = "default";
+-	status = "ok";
+-
+-	mmc_spi@0 {
+-		compatible = "mmc-spi-slot";
+-		reg = <0>;
+-	};
+-};
+-
+ &acm {
+ 	status = "ok";
+ };
+diff --git a/arch/xtensa/boot/dts/esp32s3.dtsi b/arch/xtensa/boot/dts/esp32s3.dtsi
+index 045e9f7..0573313 100644
+--- a/arch/xtensa/boot/dts/esp32s3.dtsi
++++ b/arch/xtensa/boot/dts/esp32s3.dtsi
+@@ -8,7 +8,7 @@
+ 	interrupt-parent = <&pic>;
+ 
+ 	chosen {
+-		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=ttyGS3 console=ttyS0,115200n8 quiet rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
++		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=ttyS0,115200n8 console=ttyGS3 quiet rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
+ 	};
+ 
+ 	aliases {
+-- 
+2.47.3
+
