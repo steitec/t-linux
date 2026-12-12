@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Small board scripts on the host: S01clock, 50-set-clock, use-shell, S46blewifi,
-ble-prov, usb-console and S47usbconsole. Absolute paths are pointed at a temp
+ble-prov, usb-console, S47usbconsole and sd. Absolute paths are pointed at a temp
 dir and kill at a fake, so nothing here touches the host."""
 import os
 from pathlib import Path
@@ -61,7 +61,8 @@ class ClockTests(Base):
 "-u -s @"*) echo "set $3" >> {self.log} ;;
 *) echo 2026-10-05 ;;
 esac''')
-        self.script = self.install('etc/init.d/S01clock', [('/home/.clock', self.stamp)])
+        self.script = self.install('etc/init.d/S01clock', [
+            ('/run/flash-home/.clock', self.stamp), ('/home/.clock', self.stamp)])
 
     def test_a_newer_stamp_sets_the_clock(self):
         self.stamp.write_text('1790000000\n')
@@ -262,6 +263,182 @@ class UsbConsoleTests(Base):
         self.log.write_text('')
         self.assertEqual(self.run_script(self.init, 'start').returncode, 0)
         self.assertIn('kill -HUP 1', self.calls())
+
+
+class SdTests(Base):
+    """A regular file stands in for the card: -b is turned into -e."""
+
+    def setUp(self):
+        super().setUp()
+        self.mounts = self.dir / 'mounts'
+        self.mounts.write_text('')
+        self.card = self.dir / 'mmcblk0'
+        self.media = self.dir / 'media'
+        self.media.mkdir()
+        self.script = self.install('usr/bin/sd', [
+            ('/proc/mounts', self.mounts), ('/dev/mmcblk0', self.card),
+            ('/media', self.media), ('[ -b ', '[ -e '), ('[ ! -b ', '[ ! -e ')])
+        # the real values of the hotplug event
+        self.script.write_text(self.script.read_text().replace(
+            f'mmcblk0|{self.card})', 'mmcblk0|/dev/mmcblk0)'))
+        self.fake('mount', f'echo "mount $*" >> {self.log}\n'
+                           f'for d; do :; done\n'
+                           f'echo "{self.card}p1 $d vfat rw 0 0" > {self.mounts}')
+        self.fake('umount', f'echo "umount $*" >> {self.log}\n: > {self.mounts}')
+        self.fake('logger', 'cat > /dev/null')
+        self.fake('df', 'echo head; echo usage')
+
+    def sd(self, *args, **env):
+        return subprocess.run([SH, str(self.script), *args], text=True,
+                              capture_output=True, timeout=30,
+                              env={**self.env, **env})
+
+    def insert(self):
+        self.card.write_text('')
+        Path(f'{self.card}p1').write_text('')
+
+    def test_mount_needs_a_card(self):
+        result = self.sd('mount')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('No SD card', result.stderr)
+        self.assertEqual(self.log.read_text(), '')
+
+    def test_mount_takes_the_first_partition_once(self):
+        self.insert()
+        self.assertEqual(self.sd('mount').returncode, 0)
+        self.assertEqual(self.sd('mount').returncode, 0)
+        calls = self.log.read_text().splitlines()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn(f'{self.card}p1 {self.media}', calls[0])
+
+    def test_a_card_without_partitions_is_mounted_whole(self):
+        self.card.write_text('')
+        self.sd('mount')
+        self.assertIn(f' {self.card} {self.media}', self.log.read_text())
+
+    def test_eject_unmounts_and_says_so(self):
+        self.insert()
+        self.sd('mount')
+        result = self.sd('eject')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('take the SD card out', result.stdout)
+        self.assertIn(f'umount {self.media}', self.log.read_text())
+
+    def test_eject_of_a_busy_card_fails(self):
+        self.insert()
+        self.sd('mount')
+        self.fake('umount', 'exit 1')
+        result = self.sd('eject')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('in use', result.stderr)
+
+    def test_hotplug_works_without_open_descriptors(self):
+        self.insert()
+        subprocess.run([SH, '-c', f'exec {self.script} block <&- >&- 2>&-'], timeout=30,
+                       env={**self.env, 'ACTION': 'add', 'DEVTYPE': 'disk', 'DEVNAME': 'mmcblk0'})
+        self.assertIn('mount -t vfat', self.log.read_text())
+
+    def test_hotplug_mounts_and_unmounts_the_card(self):
+        self.insert()
+        self.sd('block', ACTION='add', DEVTYPE='disk', DEVNAME='mmcblk0')
+        self.assertIn(f'mount -t vfat', self.log.read_text())
+        self.sd('block', ACTION='remove', DEVTYPE='disk', DEVNAME='mmcblk0')
+        self.assertIn(f'umount -l {self.media}', self.log.read_text())
+
+    def test_other_events_do_nothing(self):
+        self.insert()
+        for args, env in ((['block'], {'DEVTYPE': 'partition', 'DEVNAME': 'mmcblk0p1'}),
+                          (['block'], {'DEVTYPE': 'disk', 'DEVNAME': 'loop0'}),
+                          (['net'], {'INTERFACE': 'espsta0'})):
+            result = self.sd(*args, ACTION='add', **env)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        self.assertEqual(self.log.read_text(), '')
+
+
+class SdSetupTests(Base):
+    """sd setup on a file instead of a card; nothing is mounted."""
+
+    def setUp(self):
+        super().setUp()
+        self.card = self.dir / 'mmcblk0'
+        self.mounts = self.dir / 'mounts'
+        self.mounts.write_text('')
+        self.size = self.dir / 'size'
+        self.home = self.dir / 'flash-home'
+        (self.home / '.etc-backup').mkdir(parents=True)
+        (self.home / '.etc-backup/shadow').write_text('secret')
+        (self.home / 'root').mkdir()
+        (self.home / 'root/file').write_text('mine')
+        self.new = self.dir / 'new'
+        self.flag = self.dir / 'sd-home'
+        self.script = self.install('usr/bin/sd', [
+            ('/proc/mounts', self.mounts), ('/sys/class/block/mmcblk0/size', self.size),
+            ('/dev/mmcblk0', self.card), ('/home/. ', f'{self.home}/. '),
+            ('/run/sd-home', self.new), ('/usr/sbin/mke2fs', 'mke2fs'), ('/etc/sd-home', self.flag),
+            ('/media', self.dir / 'media'), ('[ -b ', '[ -e '), ('[ ! -b ', '[ ! -e ')])
+        self.assertNotIn('cp -a /home', self.script.read_text())
+        for name in ('mkdosfs', 'mke2fs', 'mount', 'umount', 'sync'):
+            self.fake(name, f'echo "{name} $*" >> {self.log}')
+        self.fake('partprobe', f': > {self.card}p1; : > {self.card}p2')
+
+    def setup_card(self, megabytes, answer='YES'):
+        with self.card.open('wb') as card:
+            card.write(b'old data' * 1000)
+            card.truncate(megabytes << 20)
+        self.size.write_text(f'{megabytes * 2048}\n')
+        return subprocess.run([SH, str(self.script), 'setup'], input=answer + '\n',
+                              text=True, capture_output=True, timeout=60, env=self.env)
+
+    def partitions(self):
+        mbr = self.card.read_bytes()[:512]
+        self.assertEqual(mbr[510:], b'\x55\xaa')
+        self.assertEqual(mbr[478:510], bytes(32))
+        return [(mbr[i + 4], int.from_bytes(mbr[i + 8:i + 12], 'little'),
+                 int.from_bytes(mbr[i + 12:i + 16], 'little')) for i in (446, 462)]
+
+    def test_only_yes_erases(self):
+        for answer in ('', 'y', 'yes', 'n'):
+            result = self.setup_card(972, answer)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('Nothing changed', result.stdout)
+            self.assertEqual(self.card.read_bytes()[:8], b'old data')
+            self.assertEqual(self.log.read_text(), '')
+
+    def test_partitions_fill_the_card_without_overlap(self):
+        for megabytes in (256, 972, 15193, 60000):
+            result = self.setup_card(megabytes)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (fat, start1, size1), (linux, start2, size2) = self.partitions()
+            self.assertEqual((fat, linux, start1), (0x0c, 0x83, 2048))
+            self.assertEqual(start1 + size1, start2)
+            self.assertEqual(start2 % 2048, 0)
+            self.assertEqual(start2 + size2, megabytes * 2048)
+            self.assertLessEqual(size1, 4096 * 2048)
+
+    def test_home_is_copied_without_the_secrets(self):
+        self.assertEqual(self.setup_card(972).returncode, 0)
+        self.assertEqual((self.new / 'root/file').read_text(), 'mine')
+        self.assertFalse((self.new / '.etc-backup').exists())
+        self.assertTrue((self.home / '.etc-backup/shadow').exists())
+        self.assertTrue(self.flag.exists())
+
+    def test_a_failed_copy_leaves_no_marker(self):
+        self.fake('cp', 'exit 1')
+        result = self.setup_card(972)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.new / '.t-linux-home').exists())
+        self.assertFalse(self.flag.exists())
+
+    def test_a_tiny_card_is_refused(self):
+        result = self.setup_card(128)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('too small', result.stderr)
+        self.assertEqual(self.card.read_bytes()[:8], b'old data')
+
+    def test_the_card_with_the_running_home_is_safe(self):
+        self.mounts.write_text(f'{self.card}p2 /home ext4 rw 0 0\n')
+        self.assertEqual(self.setup_card(972).returncode, 1)
+        self.assertEqual(self.card.read_bytes()[:8], b'old data')
 
 
 if __name__ == '__main__':

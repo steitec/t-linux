@@ -84,6 +84,7 @@ component below remains additionally available under its own original license.
      MicroPython    — MIT            https://github.com/micropython/micropython
      socat          — GPLv2          https://www.dest-unreach.org/socat/
      dtach          — GPLv2          https://github.com/crigler/dtach
+     mke2fs         — GPLv2          https://e2fsprogs.sourceforge.net/
 
    The image carries these programs' license files under /usr/share/licenses.
    Source revisions, archive checksums and the local compatibility patches

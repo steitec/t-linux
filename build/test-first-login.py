@@ -52,9 +52,26 @@ echo "root:$h:19000:0:99999:7:::" > {self.etc}/shadow''')
         env = {**os.environ, 'PATH': f'{self.bin}:{os.environ["PATH"]}',
                'FIRST_LOGIN_ETC': str(self.etc), 'REMOTE_LOGIN_ETC': str(self.etc),
                'FIRST_LOGIN_DROPBEAR': str(self.dropbear if dropbear else self.dir / 'none'),
-               'REMOTE_LOGIN_DROPBEAR': str(self.dropbear if dropbear else self.dir / 'none')}
+               'REMOTE_LOGIN_DROPBEAR': str(self.dropbear if dropbear else self.dir / 'none'),
+               'FIRST_LOGIN_SD': str(self.dir / 'card')}
         return subprocess.run([SH, str(SBIN / 'first-login')], input=answers,
                               capture_output=True, text=True, env=env, timeout=20)
+
+    def test_a_card_is_only_set_up_when_asked(self):
+        self.fake('sd', f'echo "$*" >> {self.dir}/sd-calls')
+        (self.dir / 'card').write_text('')
+        for answer, calls in (('', None), ('n', None), ('y', 'setup\n')):
+            (self.etc / 'remote-login').unlink(missing_ok=True)
+            result = self.run_first_login(f'pw1\npw1\n3\n{answer}\n' if answer == ''
+                                          else f'3\n{answer}\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('ERASES', result.stdout)
+            log = self.dir / 'sd-calls'
+            self.assertEqual(log.read_text() if log.exists() else None, calls)
+
+    def test_no_question_without_a_card(self):
+        result = self.run_first_login('pw1\npw1\n3\n')
+        self.assertNotIn('SD card', result.stdout)
 
     def listening(self):
         names = {'dropbear': 'ssh', 'telnetd': 'telnet', 'httpd': 'www'}

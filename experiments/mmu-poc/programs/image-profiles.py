@@ -53,7 +53,7 @@ def pack(selected, output):
     if not base.is_file():
         raise SystemExit('Missing baseline image. Run make-image.sh/compact-image.sh first; see README.')
     sources = [OUT / PACKAGES[n]['source'] for n in selected]
-    sources += [PROGRAMS / name for name in ('busybox-with-netcat', 'process-test', 'programbench', 'jobq', 'dtach')]
+    sources += [PROGRAMS / name for name in ('busybox-with-netcat', 'process-test', 'programbench', 'jobq', 'dtach', 'mke2fs')]
     missing = [str(p) for p in sources if not p.is_file()]
     if missing:
         raise SystemExit('Missing compiled artifacts (nothing flashed):\n' + '\n'.join(missing))
@@ -102,6 +102,8 @@ def pack(selected, output):
         install(PROGRAMS / 'dtach', tree / 'usr/bin/dtach')
         install(PROGRAMS / 'dtach-b027c27b2439081064d07a86883c8e0b20a183c9/COPYING',
                 tree / 'usr/share/licenses/dtach/COPYING', 0o644)
+        install(PROGRAMS / 'mke2fs', tree / 'usr/sbin/mke2fs')
+        install(PROGRAMS / 'e2fsprogs-1.47.0/NOTICE', tree / 'usr/share/licenses/e2fsprogs/NOTICE', 0o644)
         for name in ('groups',):
             path = tree / 'usr/bin' / name
             remove(path)
@@ -185,6 +187,7 @@ def main():
             import os
             run('bash', HERE / 'build-process-tools.sh')
             run('bash', HERE / 'build-dtach.sh')
+            run('bash', HERE / 'build-mke2fs.sh')
             commands = [('busybox', HERE / 'build-netcat.sh', None)]
             for name in selected:
                 if name in ('dash', 'make'): commands.append((name, EXP / 'fork/real/build.sh', name))

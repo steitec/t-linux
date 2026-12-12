@@ -12,6 +12,8 @@
 # it costs one jffs2 write per shutdown.
 
 STAMP=/home/.clock
+# read before S04sdhome puts the SD card on /home, so keep it in the flash
+[ -d /run/flash-home ] && STAMP=/run/flash-home/.clock
 
 case "$1" in
 	start)

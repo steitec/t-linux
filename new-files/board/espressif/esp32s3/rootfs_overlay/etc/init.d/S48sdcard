@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# mount the card that is in, and let the kernel call sd for the next ones
+HELPER=/proc/sys/kernel/hotplug
+case "$1" in
+start)
+	[ -w "$HELPER" ] && echo /usr/bin/sd > "$HELPER"
+	[ -b /dev/mmcblk0 ] && sd mount
+	;;
+stop)
+	[ -w "$HELPER" ] && echo > "$HELPER"
+	sync
+	umount /media 2>/dev/null
+	;;
+esac
+exit 0

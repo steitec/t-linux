@@ -135,6 +135,8 @@ userspace() {
     bash "$exp/programs/build-netcat.sh"
     curl -fL --retry 2 "https://codeload.github.com/crigler/dtach/tar.gz/$DTACH_REV" -o "$exp/out/programs/dtach-b027c27.tar.gz"
     bash "$exp/programs/build-dtach.sh"
+    curl -fL --retry 2 https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.0/e2fsprogs-1.47.0.tar.xz -o "$exp/out/programs/e2fsprogs-1.47.0.tar.xz"
+    bash "$exp/programs/build-mke2fs.sh"
     bash "$exp/programs/build-process-tools.sh"
     bash "$exp/programs/make-image.sh"
     bash "$exp/programs/compact-image.sh"

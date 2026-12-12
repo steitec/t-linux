@@ -68,3 +68,13 @@ else
 fi
 echo "Change it later with remote-login: ssh|telnet|off, port, auth"
 echo
+
+if [ -e "${FIRST_LOGIN_SD:-/dev/mmcblk0}" ] && [ ! -e "$ETC/sd-home" ]; then
+	printf "An SD card is in. Put /home on it? This ERASES the card. [y/N] "
+	read -r answer || exit 0
+	case $answer in
+	[yY]*) sd setup ;;
+	*) echo "Later: sd setup" ;;
+	esac
+	echo
+fi

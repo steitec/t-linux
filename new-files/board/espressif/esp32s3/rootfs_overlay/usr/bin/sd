@@ -1,0 +1,189 @@
+#!/bin/sh
+# SD card: FAT on /media, and after "sd setup" also /home (S04sdhome).
+# The kernel runs this for every hotplug event too, as "sd SUBSYSTEM" with
+# ACTION and DEVTYPE set (S48sdcard), so no daemon.
+
+DIR=/media
+DEV=/dev/mmcblk0
+SIZE=/sys/class/block/mmcblk0/size
+NEW=/run/sd-home
+OPTS=noatime,nosuid,nodev,flush,umask=0
+
+mounted() {
+	grep -q "^$DEV[^ ]* $DIR " /proc/mounts
+}
+
+home_on_card() {
+	grep -q "^${DEV}p2 /home " /proc/mounts
+}
+
+need_root() {
+	[ "$(id -u)" = 0 ] && return 0
+	echo "sd: must be run as root" >&2
+	exit 1
+}
+
+sd_mount() {
+	mounted && return 0
+	if [ ! -b "$DEV" ]; then
+		echo "No SD card." >&2
+		return 1
+	fi
+	for part in "${DEV}p1" "$DEV"; do
+		[ -b "$part" ] || continue
+		mount -t vfat -o "$OPTS" "$part" "$DIR" 2>/dev/null && return 0
+	done
+	echo "Cannot mount the SD card: only FAT works (no exFAT, no ext4)." >&2
+	return 1
+}
+
+status() {
+	if mounted; then
+		echo "SD card on $DIR:"
+		df -h "$DIR" | tail -n 1
+	elif [ -b "$DEV" ]; then
+		echo "SD card not mounted (sd mount)."
+	else
+		echo "No SD card."
+	fi
+	if home_on_card; then
+		echo "/home is on the card:"
+		df -h | grep "^${DEV}p2 "
+	fi
+}
+
+# one entry of the partition table: type, first sector, sectors
+entry() {
+	printf '\\0\\376\\377\\377\\%03o\\376\\377\\377' "$1"
+	for value in "$2" "$3"; do
+		printf '\\%03o\\%03o\\%03o\\%03o' $((value & 255)) \
+			$((value >> 8 & 255)) $((value >> 16 & 255)) \
+			$((value >> 24 & 255))
+	done
+}
+
+# A quarter of the card is FAT, 4 GB at most; the rest is /home.
+partition() {
+	total=$(cat "$SIZE")
+	if [ "$total" -lt 524288 ]; then
+		echo "The card is too small, 256 MB at least." >&2
+		return 1
+	fi
+	fat=$((total / 4))
+	[ "$fat" -le 8388608 ] || fat=8388608
+	fat=$((fat / 2048 * 2048))
+	home=$((2048 + fat))
+
+	# old file systems must not be found again
+	dd if=/dev/zero of="$DEV" bs=64k count=16 2>/dev/null || return 1
+	{
+		dd if=/dev/zero bs=446 count=1 2>/dev/null
+		printf "$(entry 12 2048 "$fat")"
+		printf "$(entry 131 "$home" $((total - home)))"
+		dd if=/dev/zero bs=32 count=1 2>/dev/null
+		printf '\125\252'
+	} | dd of="$DEV" bs=512 count=1 conv=notrunc iflag=fullblock 2>/dev/null || return 1
+	sync
+	partprobe "$DEV" || return 1
+	n=0
+	until [ -b "${DEV}p2" ]; do
+		n=$((n + 1))
+		[ "$n" -le 5 ] || return 1
+		sleep 1
+	done
+}
+
+setup() {
+	if home_on_card; then
+		echo "/home is already on this card." >&2
+		return 1
+	fi
+	if [ ! -b "$DEV" ]; then
+		echo "No SD card." >&2
+		return 1
+	fi
+	echo "The SD card ($(($(cat "$SIZE") / 2048)) MB) gets two partitions: FAT to exchange"
+	echo "files with other computers, and /home for Linux."
+	echo "EVERYTHING ON THE CARD WILL BE ERASED."
+	printf "Type YES to go on: "
+	read -r answer
+	if [ "$answer" != YES ]; then
+		echo "Nothing changed."
+		return 1
+	fi
+	if mounted && ! umount "$DIR"; then
+		echo "SD card is in use." >&2
+		return 1
+	fi
+
+	echo "Partitions ..."
+	partition || { echo "Cannot partition the card." >&2; return 1; }
+	echo "File systems ..."
+	mkdosfs -n T-LINUX "${DEV}p1" >/dev/null || return 1
+	/usr/sbin/mke2fs -q -F -t ext4 -L home -m 0 -i 32768 -J size=4 \
+		-O ^metadata_csum,^64bit,uninit_bg -E nodiscard "${DEV}p2" || return 1
+	echo "Copying /home ..."
+	mkdir -p "$NEW"
+	mount -t ext4 -o noatime "${DEV}p2" "$NEW" || return 1
+	# The backup of the passwords and the WiFi key stays in the flash. The
+	# marker goes last: without it the card is not used as /home.
+	if cp -a /home/. "$NEW/" && rm -rf "$NEW/.etc-backup" && sync &&
+	   : > "$NEW/.t-linux-home" && umount "$NEW"; then
+		rmdir "$NEW"
+		: > /etc/sd-home
+		sync
+		echo "Done. /home is on the card after a restart: reboot"
+		return 0
+	fi
+	umount "$NEW" 2>/dev/null
+	echo "Copying failed, /home stays where it is." >&2
+	return 1
+}
+
+case "${1:-}" in
+"")
+	status ;;
+mount)
+	need_root
+	sd_mount && status ;;
+setup)
+	need_root
+	setup ;;
+eject)
+	need_root
+	if home_on_card; then
+		echo "/home is on this card: switch off with poweroff before you take it out." >&2
+		exit 1
+	fi
+	if ! mounted; then
+		echo "SD card is not mounted."
+		exit 0
+	fi
+	sync
+	if ! umount "$DIR"; then
+		echo "SD card is in use: leave $DIR and close what uses it." >&2
+		exit 1
+	fi
+	echo "You can take the SD card out." ;;
+block)
+	# The kernel starts this with no file descriptor open. An exec with
+	# redirections crashes the BusyBox shell then, a new one does not.
+	if [ -z "${SD_AGAIN:-}" ]; then
+		SD_AGAIN=1 "$0" block </dev/null >/dev/null 2>/dev/null
+		exit 0
+	fi
+	[ "${DEVTYPE:-}" = disk ] || exit 0
+	case "${DEVNAME:-}" in mmcblk0|/dev/mmcblk0) ;; *) exit 0 ;; esac
+	case "${ACTION:-}" in
+	add)	sd_mount 2>&1 | logger -t sd ;;
+	remove)	mounted && umount -l "$DIR" ;;
+	esac
+	exit 0 ;;
+-h|--help|help)
+	echo "usage: sd [mount|eject|setup]" ;;
+*)
+	# other hotplug events end here too
+	[ -n "${ACTION:-}" ] && exit 0
+	echo "usage: sd [mount|eject|setup]" >&2
+	exit 1 ;;
+esac
