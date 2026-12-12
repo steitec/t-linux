@@ -1,0 +1,16 @@
+#!/bin/sh
+# Battery level. While charging only the voltage, the charger raises it.
+
+DIR=/sys/class/power_supply/battery
+
+if ! mv=$(cat "$DIR/voltage_avg" 2>/dev/null); then
+	echo "No battery reading." >&2
+	exit 1
+fi
+mv=$((mv / 1000))
+volt=$((mv / 1000)).$(printf '%02d' $((mv % 1000 / 10)))
+if [ "$(cat "$DIR/status")" = Charging ]; then
+	echo "charging, $volt V"
+else
+	echo "$(cat "$DIR/capacity")%, $volt V"
+fi

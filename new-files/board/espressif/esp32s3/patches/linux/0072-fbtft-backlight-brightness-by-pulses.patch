@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:59:18 +0100
+Subject: [PATCH] fbtft: backlight brightness by pulses, off with the screen
+
+led-pulse-steps is for LED drivers like the AW9364 of the T-Deck. The screen
+reports itself as on, so that already the first blanking reaches the light.
+---
+--- a/drivers/staging/fbtft/fbtft.h
++++ b/drivers/staging/fbtft/fbtft.h
+@@ -231,6 +231,8 @@
+ 	bool bgr;
+ 	void *extra;
+ 	bool polarity;
++	u32 led_steps;	/* brightness by pulses on the led pin */
++	u32 led_level;
+ };
+ 
+ #define NUMARGS(...)  (sizeof((int[]){__VA_ARGS__}) / sizeof(int))
+--- a/drivers/staging/fbtft/fbtft-core.c
++++ b/drivers/staging/fbtft/fbtft-core.c
+@@ -21,6 +21,7 @@
+ #include <linux/delay.h>
+ #include <linux/uaccess.h>
+ #include <linux/backlight.h>
++#include <linux/console.h>
+ #include <linux/platform_device.h>
+ #include <linux/property.h>
+ #include <linux/spinlock.h>
+@@ -128,6 +129,42 @@
+ 	return 0;
+ }
+ 
++/*
++ * LED drivers like the AW9364: the pin switches the light on at full level and
++ * every short low pulse goes one step down, from the lowest back to full. Low
++ * for longer than 2.5 ms is off.
++ */
++static void fbtft_backlight_pulse(struct fbtft_par *par, u32 level)
++{
++	struct gpio_desc *led = par->gpio.led[0];
++	unsigned long flags;
++	u32 pulses;
++
++	if (level == par->led_level)
++		return;
++	if (!level) {
++		gpiod_set_value(led, 0);
++		usleep_range(3000, 4000);
++		par->led_level = 0;
++		return;
++	}
++	if (!par->led_level) {
++		gpiod_set_value(led, 1);
++		udelay(30);
++		par->led_level = par->led_steps;
++	}
++	pulses = (par->led_steps + par->led_level - level) % par->led_steps;
++	while (pulses--) {
++		local_irq_save(flags);
++		gpiod_set_value(led, 0);
++		udelay(1);
++		gpiod_set_value(led, 1);
++		local_irq_restore(flags);
++		udelay(1);
++	}
++	par->led_level = level;
++}
++
+ static int fbtft_backlight_update_status(struct backlight_device *bd)
+ {
+ 	struct fbtft_par *par = bl_get_data(bd);
+@@ -136,7 +173,9 @@
+ 	fbtft_par_dbg(DEBUG_BACKLIGHT, par, "%s: polarity=%d, power=%d\n", __func__,
+ 		      polarity, bd->props.power);
+ 
+-	if (!backlight_is_blank(bd))
++	if (par->led_steps)
++		fbtft_backlight_pulse(par, backlight_get_brightness(bd));
++	else if (!backlight_is_blank(bd))
+ 		gpiod_set_value(par->gpio.led[0], polarity);
+ 	else
+ 		gpiod_set_value(par->gpio.led[0], !polarity);
+@@ -146,7 +185,9 @@
+ 
+ static int fbtft_backlight_get_brightness(struct backlight_device *bd)
+ {
+-	return bd->props.brightness;
++	struct fbtft_par *par = bl_get_data(bd);
++
++	return par->led_steps ? par->led_level : bd->props.brightness;
+ }
+ 
+ void fbtft_unregister_backlight(struct fbtft_par *par)
+@@ -182,6 +223,13 @@
+ 	if (!gpiod_get_value(par->gpio.led[0]))
+ 		par->polarity = true;
+ 
++	device_property_read_u32(par->info->device, "led-pulse-steps",
++				 &par->led_steps);
++	if (par->led_steps) {
++		bl_props.max_brightness = par->led_steps;
++		bl_props.brightness = par->led_steps;
++	}
++
+ 	bd = backlight_device_register(dev_driver_string(par->info->device),
+ 				       par->info->device, par,
+ 				       &fbtft_bl_ops, &bl_props);
+@@ -795,6 +843,14 @@
+ 	       fb_info->fix.smem_len >> 10, text1,
+ 	       HZ / fb_info->fbdefio->delay, text2);
+ 
++	/*
++	 * It is registered as powered down. Say that it is on, or the first
++	 * blanking would not switch the backlight off.
++	 */
++	console_lock();
++	fb_blank(fb_info, FB_BLANK_UNBLANK);
++	console_unlock();
++
+ 	/* Turn on backlight if available */
+ 	if (fb_info->bl_dev) {
+ 		fb_info->bl_dev->props.power = BACKLIGHT_POWER_ON;

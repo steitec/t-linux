@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:59:18 +0100
+Subject: [PATCH] T-Deck: key light as LED, wake up by the trackball button
+
+The key light goes off with the screen. A blanked console ignores all keys but
+KEY_WAKEUP, which the trackball button sends then.
+---
+--- a/drivers/tty/vt/keyboard.c
++++ b/drivers/tty/vt/keyboard.c
+@@ -25,6 +25,7 @@
+ 
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
++#include <linux/selection.h>
+ #include <linux/consolemap.h>
+ #include <linux/init.h>
+ #include <linux/input.h>
+@@ -1583,6 +1584,22 @@
+ static void kbd_event(struct input_handle *handle, unsigned int event_type,
+ 		      unsigned int event_code, int value)
+ {
++	/*
++	 * A screen that went off is switched on by KEY_WAKEUP only, so a key
++	 * pressed by accident does nothing. Releases still get through.
++	 */
++	if (console_blanked) {
++		if (event_type == EV_KEY && value) {
++			if (event_code != KEY_WAKEUP)
++				return;
++			do_poke_blanked_console = 1;
++			schedule_console_callback();
++			return;
++		}
++		if (event_type != EV_KEY)
++			return;
++	}
++
+ 	/* We are called with interrupts disabled, just take the lock */
+ 	scoped_guard(spinlock, &kbd_event_lock) {
+ 		if (event_type == EV_MSC && event_code == MSC_RAW &&
+@@ -1593,6 +1610,8 @@
+ 	}
+ 
+ 	tasklet_schedule(&keyboard_tasklet);
++	if (console_blanked)
++		return;
+ 	do_poke_blanked_console = 1;
+ 	schedule_console_callback();
+ }
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -171,6 +171,7 @@
+ config KEYBOARD_TDECK
+ 	tristate "LilyGO T-Deck keyboard"
+ 	depends on I2C
++	depends on LEDS_CLASS
+ 	help
+ 	  Say Y here for the keyboard of the LilyGO T-Deck with the
+ 	  T-Keyboard firmware on its ESP32-C3.
+--- a/drivers/input/keyboard/tdeck-kbd.c
++++ b/drivers/input/keyboard/tdeck-kbd.c
+@@ -5,12 +5,15 @@
+  *
+  * The keys are translated to a US keyboard, so the keymap of the kernel fits:
+  * SYM gives the printed symbols, SYM+Shift the ones a shell needs and the
+- * keyboard lacks. ALT is Ctrl, the microphone key is Esc.
++ * keyboard lacks. ALT is Ctrl, the microphone key is Esc. SYM+$ switches the
++ * key light to low, full and off; it goes off together with the screen.
+  */
+ 
++#include <linux/selection.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/jiffies.h>
++#include <linux/leds.h>
+ #include <linux/module.h>
+ 
+ #define CMD_BACKLIGHT		0x01
+@@ -18,6 +21,8 @@
+ #define CMD_VERSION		0x08
+ #define VERSION_MAGIC		0xc3
+ 
++#define LIGHT_LOW		40	/* also after booting */
++
+ #define EV_RELEASED		0x80
+ #define EV_OVERFLOW		0x7f
+ 
+@@ -82,7 +87,7 @@
+ 	bool ready;
+ 	bool complained;
+ 	bool sym, lshift, rshift;
+-	bool light;
++	struct led_classdev led;
+ 	u16 down[KEY_COUNT];		/* code reported for a held key */
+ };
+ 
+@@ -100,6 +105,21 @@
+ 	return ret == len ? 0 : ret < 0 ? ret : -EIO;
+ }
+ 
++static int tdeck_send_light(struct tdeck_kbd *kbd, u8 brightness)
++{
++	u8 cmd[2] = { CMD_BACKLIGHT, brightness };
++
++	return tdeck_send(kbd, cmd, sizeof(cmd));
++}
++
++static int tdeck_set_light(struct led_classdev *led, enum led_brightness value)
++{
++	struct tdeck_kbd *kbd = container_of(led, struct tdeck_kbd, led);
++
++	/* otherwise tdeck_connect() sends it */
++	return kbd->ready ? tdeck_send_light(kbd, value) : 0;
++}
++
+ static void tdeck_release_all(struct tdeck_kbd *kbd)
+ {
+ 	int i;
+@@ -135,7 +155,8 @@
+ 		kbd->complained = true;
+ 		return;
+ 	}
+-	if (tdeck_send(kbd, &event_mode, 1))
++	if (tdeck_send(kbd, &event_mode, 1) ||
++	    tdeck_send_light(kbd, kbd->led.brightness))
+ 		return;
+ 
+ 	dev_info(&kbd->client->dev, "T-Keyboard, protocol %u\n", reply[1]);
+@@ -143,12 +164,14 @@
+ 	kbd->ready = true;
+ }
+ 
+-static void tdeck_toggle_light(struct tdeck_kbd *kbd)
++static void tdeck_next_light(struct tdeck_kbd *kbd)
+ {
+-	u8 cmd[2] = { CMD_BACKLIGHT, kbd->light ? 0 : 0xff };
++	unsigned int now = kbd->led.brightness;
+ 
+-	if (!tdeck_send(kbd, cmd, sizeof(cmd)))
+-		kbd->light = !kbd->light;
++	if (console_blanked)
++		return;
++	led_set_brightness(&kbd->led, !now ? LIGHT_LOW :
++				      now < LED_FULL ? LED_FULL : LED_OFF);
+ }
+ 
+ static void tdeck_key(struct tdeck_kbd *kbd, unsigned int key, bool pressed)
+@@ -177,7 +200,7 @@
+ 
+ 	if (pressed && key != TD_LSHIFT && key != TD_RSHIFT) {
+ 		if (kbd->sym && key == TD_DOLLAR) {
+-			tdeck_toggle_light(kbd);
++			tdeck_next_light(kbd);
+ 			return;
+ 		}
+ 		v = base_keys[key];
+@@ -273,6 +296,15 @@
+ 		return ret;
+ 	input_set_poll_interval(input, POLL_MS);
+ 
++	kbd->led.name = "tdeck::kbd_backlight";
++	kbd->led.max_brightness = LED_FULL;
++	kbd->led.brightness = LIGHT_LOW;
++	kbd->led.brightness_set_blocking = tdeck_set_light;
++	kbd->led.default_trigger = "backlight";
++	ret = devm_led_classdev_register(&client->dev, &kbd->led);
++	if (ret)
++		return ret;
++
+ 	return input_register_device(input);
+ }
+ 
+--- a/drivers/input/keyboard/tdeck-trackball.c
++++ b/drivers/input/keyboard/tdeck-trackball.c
+@@ -1,9 +1,11 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /*
+  * Trackball of the LilyGO T-Deck: one pulse line per direction and a button.
+- * Rolling gives arrow keys, the button is Enter.
++ * Rolling gives arrow keys, the button is Enter. While the screen is off the
++ * button is the wakeup key instead.
+  */
+ 
++#include <linux/selection.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/input.h>
+ #include <linux/interrupt.h>
+@@ -83,7 +85,13 @@
+ 	ball->quiet_until = jiffies + msecs_to_jiffies(SETTLE_MS);
+ 	spin_unlock_irq(&ball->lock);
+ 
+-	input_report_key(ball->input, KEY_ENTER, pressed);
++	if (pressed) {
++		input_report_key(ball->input,
++				 console_blanked ? KEY_WAKEUP : KEY_ENTER, 1);
++	} else {
++		input_report_key(ball->input, KEY_WAKEUP, 0);
++		input_report_key(ball->input, KEY_ENTER, 0);
++	}
+ 	input_sync(ball->input);
+ }
+ 
+@@ -125,6 +133,7 @@
+ 	input->name = "T-Deck trackball";
+ 	input->id.bustype = BUS_HOST;
+ 	input_set_capability(input, EV_KEY, KEY_ENTER);
++	input_set_capability(input, EV_KEY, KEY_WAKEUP);
+ 	for (i = 0; i < DIRECTIONS; i++)
+ 		input_set_capability(input, EV_KEY, directions[i].key);
+ 	ret = input_register_device(input);

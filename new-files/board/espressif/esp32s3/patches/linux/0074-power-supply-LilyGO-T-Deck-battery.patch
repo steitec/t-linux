@@ -1,0 +1,502 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:59:18 +0100
+Subject: [PATCH] power: supply: LilyGO T-Deck battery
+
+Level and charge detection as in T-Boot. Shuts down when the battery is empty.
+---
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1186,4 +1186,11 @@
+ 
+ 	  Say Y or M here if you have an Apple Silicon based Mac.
+ 
++config BATTERY_TDECK
++	bool "LilyGO T-Deck battery"
++	depends on XTENSA && OF
++	help
++	  Say Y here for the battery voltage and level of the LilyGO T-Deck,
++	  and to shut down before the battery is empty.
++
+ endif # POWER_SUPPLY
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -133,3 +133,4 @@
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+ obj-$(CONFIG_CHARGER_MAX77759)	+= max77759_charger.o
++obj-$(CONFIG_BATTERY_TDECK)	+= tdeck_battery.o
+--- /dev/null
++++ b/drivers/power/supply/tdeck_battery.c
+@@ -0,0 +1,438 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Battery of the LilyGO T-Deck: GPIO4 behind a 1:2 divider, read with ADC1 of
++ * the ESP32-S3. There is no fuel gauge and no charge status pin, so the level
++ * and the charger are derived from the voltage like in T-Boot
++ * (https://github.com/steitec/t-boot, lib/BatteryGauge): same curve, smoothing
++ * and thresholds.
++ */
++
++#include <linux/delay.h>
++#include <linux/devm-helpers.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/math64.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/of_address.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/reboot.h>
++#include <linux/workqueue.h>
++
++/* SENS, the RTC side of the ADC */
++#define READER1_CTRL		0x00
++#define READER1_DATA_INV	BIT(28)
++#define READER1_CLK_DIV		GENMASK(7, 0)
++#define MEAS1_CTRL2		0x0c
++#define MEAS1_EN_PAD_FORCE	BIT(31)
++#define MEAS1_EN_PAD(ch)	BIT(19 + (ch))
++#define MEAS1_START_FORCE	BIT(18)
++#define MEAS1_START		BIT(17)
++#define MEAS1_DONE		BIT(16)
++#define MEAS1_DATA		GENMASK(11, 0)
++#define MEAS1_MUX		0x10
++#define MEAS1_DIG_FORCE		BIT(31)
++#define ATTEN1			0x14
++#define POWER_XPD_SAR		0x3c
++#define FORCE_XPD_SAR		GENMASK(30, 29)
++#define PERI_CLK_GATE		0x104
++#define SARADC_CLK_EN		BIT(30)
++
++/* the internal bus to the analog registers, shared with the radio */
++#define ANA_HOST0		0x00
++#define ANA_WRITE		(BIT(24) | BIT(26))
++#define ANA_READ		BIT(26)
++#define ANA_BUSY		BIT(25)
++#define ANA_CONFIG		0x44
++#define ANA_CONFIG_SAR_OFF	BIT(18)
++#define ANA_CONFIG2		0x48
++#define ANA_CONFIG2_SAR		BIT(16)
++#define ANA_SAR_ADC		0x69
++#define SAR1_INIT_LOW		0x0
++#define SAR1_INIT_HIGH		0x1	/* bits 3:0 */
++#define SAR1_DREF		0x2	/* bits 6:4 */
++
++#define CHANNEL			3	/* GPIO4 */
++#define ATTEN_12DB		3
++#define DIVIDER			2
++#define READINGS		16
++
++#define SAMPLE_MS		2000
++#define CHARGE_MV		4180	/* above: only with a charger */
++#define RISE_HYSTERESIS		3	/* points; down at once */
++#define ALPHA_1024		154	/* 0.15: about 12 s */
++#define FP			1024
++
++#define EMPTY_MV		3300
++#define PRESENT_MV		2500
++#define EMPTY_SAMPLES		30	/* a minute */
++
++struct tdeck_bat {
++	struct device *dev;
++	void __iomem *sens;
++	void __iomem *ana;
++	void __iomem *efuse;
++	void __iomem *usb_frame;
++	struct power_supply *psy;
++	struct delayed_work work;
++	u32 coeff;		/* mV per code, 16.16 */
++	int pin_mv;
++	int mv;
++
++	/* T-Boot's battery::Gauge */
++	bool valid;
++	bool charging;
++	bool usb;
++	bool armed;		/* the voltage alone may mean a charger */
++	int filtered;		/* mV * FP */
++	int shown;
++	int empty;
++};
++
++/*
++ * LiPo discharge curve, about 50 mV below the open-circuit one because the
++ * board always draws current.
++ */
++static const struct {
++	short mv;
++	short pct;
++} curve[] = {
++	{ 3300, 0 },  { 3560, 5 },  { 3640, 10 }, { 3660, 15 }, { 3680, 20 },
++	{ 3700, 25 }, { 3720, 30 }, { 3740, 35 }, { 3750, 40 }, { 3770, 45 },
++	{ 3790, 50 }, { 3800, 55 }, { 3820, 60 }, { 3860, 65 }, { 3900, 70 },
++	{ 3930, 75 }, { 3970, 80 }, { 4030, 85 }, { 4060, 90 }, { 4100, 95 },
++	{ 4150, 100 },
++};
++
++static int tdeck_bat_percent(int mv)
++{
++	int i;
++
++	if (mv <= curve[0].mv)
++		return curve[0].pct;
++	for (i = 1; i < ARRAY_SIZE(curve); i++)
++		if (mv <= curve[i].mv)
++			return curve[i - 1].pct + (mv - curve[i - 1].mv) *
++			       (curve[i].pct - curve[i - 1].pct) /
++			       (curve[i].mv - curve[i - 1].mv);
++	return 100;
++}
++
++static int tdeck_bat_filtered_mv(struct tdeck_bat *bat)
++{
++	return (bat->filtered + FP / 2) / FP;
++}
++
++static void tdeck_bat_restart(struct tdeck_bat *bat, int mv, bool usb)
++{
++	bat->filtered = mv * FP;
++	if (mv < CHARGE_MV)
++		bat->armed = true;
++	bat->charging = usb || (bat->armed && mv >= CHARGE_MV);
++	bat->shown = tdeck_bat_percent(mv);
++	bat->valid = true;
++}
++
++static void tdeck_bat_sample(struct tdeck_bat *bat, int mv, bool usb)
++{
++	bool unplugged = bat->usb && !usb;
++	bool charging;
++	int pct;
++
++	bat->usb = usb;
++	if (unplugged) {
++		/*
++		 * A full battery stays above the threshold for a while, so the
++		 * voltage does not count until it was below it once.
++		 */
++		bat->armed = false;
++		bat->valid = false;
++	}
++	if (!bat->valid) {
++		tdeck_bat_restart(bat, mv, usb);
++		return;
++	}
++
++	bat->filtered += (mv * FP - bat->filtered) * ALPHA_1024 / 1024;
++	if (bat->filtered < CHARGE_MV * FP)
++		bat->armed = true;
++	charging = usb || (bat->armed && bat->filtered >= CHARGE_MV * FP);
++	if (bat->charging && !charging) {
++		tdeck_bat_restart(bat, mv, usb);
++		return;
++	}
++	bat->charging = charging;
++
++	pct = tdeck_bat_percent(tdeck_bat_filtered_mv(bat));
++	if (charging || pct < bat->shown || pct >= bat->shown + RISE_HYSTERESIS)
++		bat->shown = pct;
++}
++
++static int tdeck_bat_ana_wait(struct tdeck_bat *bat)
++{
++	u32 v;
++
++	return readl_poll_timeout_atomic(bat->ana + ANA_HOST0, v,
++					 !(v & ANA_BUSY), 1, 100);
++}
++
++static int tdeck_bat_ana_read(struct tdeck_bat *bat, u8 reg)
++{
++	int ret = tdeck_bat_ana_wait(bat);
++
++	if (ret)
++		return ret;
++	writel(ANA_READ | reg << 8 | ANA_SAR_ADC, bat->ana + ANA_HOST0);
++	ret = tdeck_bat_ana_wait(bat);
++	return ret ?: (readl(bat->ana + ANA_HOST0) >> 16) & 0xff;
++}
++
++static int tdeck_bat_ana_update(struct tdeck_bat *bat, u8 reg, u8 mask, u8 val)
++{
++	int old = tdeck_bat_ana_read(bat, reg);
++	u8 new;
++
++	if (old < 0)
++		return old;
++	new = (old & ~mask) | val;
++	if (new == old)
++		return 0;
++	writel(ANA_WRITE | new << 16 | reg << 8 | ANA_SAR_ADC,
++	       bat->ana + ANA_HOST0);
++	old = tdeck_bat_ana_wait(bat) ?: tdeck_bat_ana_read(bat, reg);
++	return old < 0 ? old : old == new ? 0 : -EIO;
++}
++
++static u32 tdeck_bat_efuse(struct tdeck_bat *bat, int bit, int len)
++{
++	u64 v = readl(bat->efuse + bit / 32 * 4);
++
++	if (bit % 32 + len > 32)
++		v |= (u64)readl(bat->efuse + bit / 32 * 4 + 4) << 32;
++	return (v >> (bit % 32)) & GENMASK(len - 1, 0);
++}
++
++/* offset and gain from the factory, as in esp_efuse_rtc_calib.c of ESP-IDF */
++static int tdeck_bat_calibrate(struct tdeck_bat *bat)
++{
++	unsigned long flags;
++	int try, ret = 0;
++	u32 init, digi;
++
++	if (tdeck_bat_efuse(bat, 128, 2) != 1)
++		return dev_err_probe(bat->dev, -ENODEV,
++				     "ADC is not calibrated\n");
++
++	init = 1850 + 90 + 70 + tdeck_bat_efuse(bat, 149, 8) +
++	       tdeck_bat_efuse(bat, 157, 6) + tdeck_bat_efuse(bat, 163, 6) +
++	       tdeck_bat_efuse(bat, 169, 6);
++	digi = 900 + tdeck_bat_efuse(bat, 225, 8);
++	bat->coeff = 65536 * 850 / digi;
++
++	/* The other core may use the bus for the radio, hence short and again. */
++	for (try = 0; try < 5; try++) {
++		local_irq_save(flags);
++		writel(readl(bat->ana + ANA_CONFIG) & ~ANA_CONFIG_SAR_OFF,
++		       bat->ana + ANA_CONFIG);
++		writel(readl(bat->ana + ANA_CONFIG2) | ANA_CONFIG2_SAR,
++		       bat->ana + ANA_CONFIG2);
++		ret = tdeck_bat_ana_update(bat, SAR1_DREF, 0x70, 4 << 4) ?:
++		      tdeck_bat_ana_update(bat, SAR1_INIT_HIGH, 0x0f, init >> 8) ?:
++		      tdeck_bat_ana_update(bat, SAR1_INIT_LOW, 0xff, init & 0xff);
++		local_irq_restore(flags);
++		if (!ret)
++			break;
++		usleep_range(1000, 2000);
++	}
++	if (ret)
++		return dev_err_probe(bat->dev, ret, "ADC calibration failed\n");
++	dev_info(bat->dev, "ADC offset %u, gain %u/65536\n", init, bat->coeff);
++	return 0;
++}
++
++static void tdeck_bat_update(void __iomem *reg, u32 clear, u32 set)
++{
++	writel((readl(reg) & ~clear) | set, reg);
++}
++
++static int tdeck_bat_read_raw(struct tdeck_bat *bat)
++{
++	void __iomem *ctrl = bat->sens + MEAS1_CTRL2;
++	u32 v = MEAS1_EN_PAD_FORCE | MEAS1_START_FORCE | MEAS1_EN_PAD(CHANNEL);
++	int ret;
++
++	writel(v, ctrl);
++	writel(v | MEAS1_START, ctrl);
++	ret = readl_poll_timeout(ctrl, v, v & MEAS1_DONE, 10, 2000);
++	return ret ?: v & MEAS1_DATA;
++}
++
++/* the curve fitting of ESP-IDF for ADC1 at 12 dB */
++static int tdeck_bat_to_mv(struct tdeck_bat *bat, int raw)
++{
++	u64 v = ((u64)raw * bat->coeff) >> 16;
++	const u64 e15 = 1000000000000000ULL, e16 = 10 * e15;
++	int error;
++
++	error = -(int)div64_u64(v * 644334888647536ULL, e16);
++	error += (int)div64_u64(v * v * 1297891447611ULL, e16);
++	error -= (int)div64_u64(v * v * v * 70769718ULL, e15);
++	error += (int)div64_u64(v * v * v * v * 13515ULL, e15);
++	return (int)v - error;
++}
++
++static int tdeck_bat_read_pin(struct tdeck_bat *bat)
++{
++	int i, ret = 0, sum = 0;
++
++	tdeck_bat_update(bat->sens + PERI_CLK_GATE, 0, SARADC_CLK_EN);
++	tdeck_bat_update(bat->sens + POWER_XPD_SAR, 0, FORCE_XPD_SAR);
++	tdeck_bat_update(bat->sens + READER1_CTRL,
++			 READER1_DATA_INV | READER1_CLK_DIV, 2);
++	tdeck_bat_update(bat->sens + ATTEN1, 3 << (2 * CHANNEL),
++			 ATTEN_12DB << (2 * CHANNEL));
++	tdeck_bat_update(bat->sens + MEAS1_MUX, MEAS1_DIG_FORCE, 0);
++	usleep_range(50, 200);
++
++	for (i = 0; i < READINGS && ret >= 0; i++) {
++		ret = tdeck_bat_read_raw(bat);
++		if (ret >= 0)
++			sum += tdeck_bat_to_mv(bat, ret);
++	}
++	tdeck_bat_update(bat->sens + POWER_XPD_SAR, FORCE_XPD_SAR, 0);
++	return ret < 0 ? ret : sum / READINGS;
++}
++
++/* A host sends a frame every millisecond, a plain charger does not. */
++static bool tdeck_bat_usb_host(struct tdeck_bat *bat)
++{
++	u32 frame = readl(bat->usb_frame);
++
++	usleep_range(2500, 5000);
++	return readl(bat->usb_frame) != frame;
++}
++
++static void tdeck_bat_work(struct work_struct *work)
++{
++	struct tdeck_bat *bat = container_of(work, struct tdeck_bat, work.work);
++	bool usb = tdeck_bat_usb_host(bat);
++	int pin = tdeck_bat_read_pin(bat);
++	int mv;
++
++	schedule_delayed_work(&bat->work, msecs_to_jiffies(SAMPLE_MS));
++	if (pin < 0) {
++		dev_warn_once(bat->dev, "ADC does not answer\n");
++		return;
++	}
++	bat->pin_mv = pin;
++	bat->mv = pin * DIVIDER;
++	tdeck_bat_sample(bat, bat->mv, usb);
++
++	mv = tdeck_bat_filtered_mv(bat);
++	if (bat->charging || mv > EMPTY_MV || mv < PRESENT_MV) {
++		bat->empty = 0;
++	} else if (++bat->empty == EMPTY_SAMPLES) {
++		dev_emerg(bat->dev, "battery empty (%d mV), shutting down\n", mv);
++		orderly_poweroff(true);
++	}
++}
++
++static int tdeck_bat_get(struct power_supply *psy, enum power_supply_property p,
++			 union power_supply_propval *val)
++{
++	struct tdeck_bat *bat = power_supply_get_drvdata(psy);
++
++	if (!bat->valid)
++		return -ENODATA;
++	switch (p) {
++	case POWER_SUPPLY_PROP_STATUS:
++		val->intval = bat->charging ? POWER_SUPPLY_STATUS_CHARGING :
++					      POWER_SUPPLY_STATUS_DISCHARGING;
++		return 0;
++	case POWER_SUPPLY_PROP_CAPACITY:
++		val->intval = bat->shown;
++		return 0;
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		val->intval = bat->mv * 1000;
++		return 0;
++	case POWER_SUPPLY_PROP_VOLTAGE_AVG:
++		val->intval = tdeck_bat_filtered_mv(bat) * 1000;
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static const enum power_supply_property tdeck_bat_props[] = {
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CAPACITY,
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_VOLTAGE_AVG,
++};
++
++static const struct power_supply_desc tdeck_bat_desc = {
++	.name = "battery",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = tdeck_bat_props,
++	.num_properties = ARRAY_SIZE(tdeck_bat_props),
++	.get_property = tdeck_bat_get,
++};
++
++static int tdeck_bat_probe(struct platform_device *pdev)
++{
++	struct power_supply_config cfg = { };
++	struct device *dev = &pdev->dev;
++	struct tdeck_bat *bat;
++	int ret;
++
++	bat = devm_kzalloc(dev, sizeof(*bat), GFP_KERNEL);
++	if (!bat)
++		return -ENOMEM;
++	bat->dev = dev;
++	bat->armed = true;
++
++	/* not requested: all but the first have other users */
++	bat->sens = devm_of_iomap(dev, dev->of_node, 0, NULL);
++	if (IS_ERR(bat->sens))
++		return PTR_ERR(bat->sens);
++	bat->ana = of_iomap(dev->of_node, 1);
++	bat->efuse = of_iomap(dev->of_node, 2);
++	bat->usb_frame = of_iomap(dev->of_node, 3);
++	if (!bat->ana || !bat->efuse || !bat->usb_frame)
++		return -ENOMEM;
++
++	ret = tdeck_bat_calibrate(bat);
++	if (ret)
++		return ret;
++
++	cfg.drv_data = bat;
++	bat->psy = devm_power_supply_register(dev, &tdeck_bat_desc, &cfg);
++	if (IS_ERR(bat->psy))
++		return PTR_ERR(bat->psy);
++
++	ret = devm_delayed_work_autocancel(dev, &bat->work, tdeck_bat_work);
++	if (ret)
++		return ret;
++	schedule_delayed_work(&bat->work, 0);
++	return 0;
++}
++
++static const struct of_device_id tdeck_bat_of_match[] = {
++	{ .compatible = "lilygo,t-deck-battery" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, tdeck_bat_of_match);
++
++static struct platform_driver tdeck_bat_driver = {
++	.driver = {
++		.name = "tdeck-battery",
++		.of_match_table = tdeck_bat_of_match,
++		.suppress_bind_attrs = true,
++	},
++	.probe = tdeck_bat_probe,
++};
++module_platform_driver(tdeck_bat_driver);
++
++MODULE_DESCRIPTION("LilyGO T-Deck battery driver");
++MODULE_LICENSE("GPL");
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -20,6 +20,14 @@
+ 		button-gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+ 	};
+ 
++	battery@60008800 {
++		compatible = "lilygo,t-deck-battery";
++		reg = <0x60008800 0x108		/* SENS */
++		       0x6000e000 0x4c		/* analog registers */
++		       0x6000705c 0x20		/* efuse block 2 */
++		       0x60038024 0x4>;		/* USB frame number */
++	};
++
+ 	i2c0 {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+@@ -54,6 +62,7 @@
+ 			PIN(9) (FUN_SEL(1) | FUN_DRV_20MA)	/* LoRa CS */
+ 			PIN(11) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT DC */
+ 			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT backlight */
++			PIN(4) FUN_SEL(1)			/* battery, analog */
+ 			PIN(3) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* trackball up */
+ 			PIN(15) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* down */
+ 			PIN(1) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* left */
+@@ -130,6 +139,7 @@
+ 		spi-cpha;
+ 		dc-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+ 		led-gpios = <&gpio0 42 GPIO_ACTIVE_HIGH>;
++		led-pulse-steps = <16>;
+ 		rotate = <270>;
+ 		buswidth = <8>;
+ 		fps = <20>;

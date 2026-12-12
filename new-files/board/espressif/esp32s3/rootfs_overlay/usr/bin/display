@@ -1,0 +1,89 @@
+#!/bin/sh
+# Brightness, key light and switching off of the T-Deck's screen.
+
+CONF=/etc/display.conf
+SCREEN=/sys/class/backlight/fb_st7789v
+KEYS=/sys/class/leds/tdeck::kbd_backlight
+TTY=/dev/tty1
+
+BRIGHTNESS=16
+KEYLIGHT=40
+TIMEOUT=3
+[ -r "$CONF" ] && . "$CONF"
+
+usage() {
+	cat <<'EOF'
+usage: display                 show the settings
+       display 1..16           brightness
+       display keys 0..255     key light, also: off, low, high
+       display timeout MIN     off after MIN minutes without a key, 0 = never
+       display off             off now
+The trackball button switches it on again.
+EOF
+}
+
+number() {	# value min max
+	case "$1" in ''|*[!0-9]*|????*) return 1 ;; esac
+	[ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+need_root() {
+	[ "$(id -u)" = 0 ] && return 0
+	echo "display: must be run as root" >&2
+	exit 1
+}
+
+apply() {
+	echo "$BRIGHTNESS" > "$SCREEN/brightness"
+	echo "$KEYLIGHT" > "$KEYS/brightness"
+	# 0 takes the trigger away that switches the keys off with the screen;
+	# setting it while it is there would switch them off now
+	grep -qF '[backlight]' "$KEYS/trigger" 2>/dev/null ||
+		echo backlight > "$KEYS/trigger"
+	printf '\033[9;%d]' "$TIMEOUT" > "$TTY"
+}
+
+save() {
+	printf 'BRIGHTNESS=%s\nKEYLIGHT=%s\nTIMEOUT=%s\n' \
+		"$BRIGHTNESS" "$KEYLIGHT" "$TIMEOUT" > "$CONF.new" &&
+		mv "$CONF.new" "$CONF"
+	apply
+}
+
+case "${1:-}" in
+"")
+	echo "brightness $BRIGHTNESS of 16, keys $KEYLIGHT of 255"
+	if [ "$TIMEOUT" = 0 ]; then
+		echo "never switched off"
+	else
+		echo "off after $TIMEOUT min without a key"
+	fi ;;
+apply)
+	need_root
+	apply ;;
+off)
+	need_root
+	echo 1 > /sys/class/graphics/fb0/blank ;;
+keys)
+	need_root
+	case "${2:-}" in
+	off) KEYLIGHT=0 ;;
+	low) KEYLIGHT=40 ;;
+	high) KEYLIGHT=255 ;;
+	*)	number "${2:-}" 0 255 || { usage >&2; exit 2; }
+		KEYLIGHT=$2 ;;
+	esac
+	save ;;
+timeout)
+	need_root
+	number "${2:-}" 0 60 || { usage >&2; exit 2; }
+	TIMEOUT=$2
+	save ;;
+-h|--help|help)
+	usage ;;
+*)
+	number "$1" 1 16 || { usage >&2; exit 2; }
+	need_root
+	BRIGHTNESS=$1
+	save ;;
+esac

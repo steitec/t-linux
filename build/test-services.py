@@ -441,5 +441,70 @@ class SdSetupTests(Base):
         self.assertEqual(self.card.read_bytes()[:8], b'old data')
 
 
+class DisplayTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.sys = self.dir / 'sys'
+        for name in ('screen', 'keys', 'fb0'):
+            (self.sys / name).mkdir(parents=True)
+        self.conf = self.dir / 'display.conf'
+        self.tty = self.dir / 'tty1'
+        self.script = self.install('usr/bin/display', [
+            ('/etc/display.conf', self.conf), ('/dev/tty1', self.tty),
+            ('/sys/class/backlight/fb_st7789v', self.sys / 'screen'),
+            ('/sys/class/leds/tdeck::kbd_backlight', self.sys / 'keys'),
+            ('/sys/class/graphics/fb0', self.sys / 'fb0')])
+
+    def display(self, *args):
+        return subprocess.run([SH, str(self.script), *args], text=True,
+                              capture_output=True, timeout=30, env=self.env)
+
+    def state(self):
+        return ((self.sys / 'screen/brightness').read_text().strip(),
+                (self.sys / 'keys/brightness').read_text().strip(), self.tty.read_text())
+
+    def test_boot_defaults(self):
+        self.assertEqual(self.display('apply').returncode, 0)
+        self.assertEqual(self.state(), ('16', '40', '\033[9;3]'))
+        self.assertFalse(self.conf.exists())
+
+    def test_settings_are_kept(self):
+        for args in (('5',), ('keys', 'off'), ('timeout', '10')):
+            self.assertEqual(self.display(*args).returncode, 0)
+        self.display('apply')
+        self.assertEqual(self.state(), ('5', '0', '\033[9;10]'))
+        self.assertEqual((self.sys / 'keys/trigger').read_text().strip(), 'backlight')
+
+    def test_an_active_trigger_is_not_set_again(self):
+        trigger = self.sys / 'keys/trigger'
+        trigger.write_text('none [backlight] mmc0\n')
+        self.display('apply')
+        self.assertEqual(trigger.read_text(), 'none [backlight] mmc0\n')
+
+    def test_nonsense_changes_nothing(self):
+        for args in (('0',), ('17',), ('x',), ('keys',), ('keys', '256'), ('timeout', '61'),
+                     ('timeout', '-1'), ('timeout', '1; reboot')):
+            self.assertEqual(self.display(*args).returncode, 2, args)
+        self.assertFalse(self.conf.exists())
+
+
+class BatteryTests(Base):
+    def battery(self, **values):
+        supply = self.dir / 'supply'
+        supply.mkdir(exist_ok=True)
+        for name, value in values.items():
+            (supply / name).write_text(value + '\n')
+        script = self.install('usr/bin/battery', [('/sys/class/power_supply/battery', supply)])
+        return subprocess.run([SH, str(script)], text=True, capture_output=True,
+                              timeout=30, env=self.env)
+
+    def test_output(self):
+        self.assertEqual(self.battery().returncode, 1)
+        result = self.battery(voltage_avg='3805000', capacity='56', status='Discharging')
+        self.assertEqual(result.stdout, '56%, 3.80 V\n')
+        result = self.battery(voltage_avg='4209000', capacity='100', status='Charging')
+        self.assertEqual(result.stdout, 'charging, 4.20 V\n')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
