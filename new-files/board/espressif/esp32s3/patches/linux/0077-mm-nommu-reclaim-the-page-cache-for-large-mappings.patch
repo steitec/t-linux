@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:10:11 +0100
+Subject: [PATCH] mm: nommu: reclaim the page cache for large mappings
+
+Programs failed to start with megabytes of page cache left, because no 64 KB
+in a row were free and the allocator reclaims only once for such a block.
+---
+--- a/mm/nommu.c
++++ b/mm/nommu.c
+@@ -926,7 +926,7 @@
+ {
+ 	unsigned long total, point;
+ 	void *base;
+-	int ret, order;
++	int ret, order, tries;
+ 
+ 	/*
+ 	 * Invoke the file's mapping function so that it can keep track of
+@@ -964,9 +964,20 @@
+ 	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
+ 		total = point;
+ 
+-	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
+-	if (!base)
+-		goto enomem;
++	/*
++	 * For a large block the allocator reclaims only once and gives up, even
++	 * if most of the memory is page cache. Go on while there is some.
++	 */
++	for (tries = 0; ; tries++) {
++		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
++		if (base)
++			break;
++		if (tries >= 32 || fatal_signal_pending(current) ||
++		    global_node_page_state(NR_ACTIVE_FILE) +
++		    global_node_page_state(NR_INACTIVE_FILE) < total)
++			goto enomem;
++		cond_resched();
++	}
+ 
+ 	atomic_long_add(total, &mmap_pages_allocated);
+ 
