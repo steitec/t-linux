@@ -1,57 +1,57 @@
-# Ampliación del userspace y fork
+# Extending the userspace and fork
 
-Trabajo local, sin pushes. Las pruebas de host no sustituyen las de placa.
+Local work, no pushes. The host tests do not replace those on the board.
 
-## Completado y probado el 5 de septiembre de 2026
+## Completed and tested on 5 September 2026
 
-1. Recuperar páginas de respaldo al quedar un único propietario.
-2. Medir flash, RAM, respaldos de fork y tiempos por programa.
-3. Bash para el login de usuario; BusyBox sh para los servicios.
-4. Evitar que hush NOMMU reejecute un login en las sustituciones.
-5. Cola de trabajos con límite de procesos y admisión por memoria.
-6. Ampliar pruebas de procesos, descriptores y asignaciones.
-7. Comparar optimización por tamaño y LTO, conservando solo resultados probados.
-8. Seleccionar programas y estimar/comprobar imágenes antes de flashear.
+1. Recover backing pages when a single owner remains.
+2. Measure flash, RAM, fork backing and times per program.
+3. Bash for the user's login; BusyBox sh for the services.
+4. Keep NOMMU hush from re-executing a login in substitutions.
+5. Job queue with a process limit and admission by memory.
+6. Extend the tests of processes, descriptors and allocations.
+7. Compare size optimization and LTO, keeping only tested results.
+8. Select programs and estimate/check images before flashing.
 
-Los ocho puntos están implementados. El detalle técnico, las decisiones de
-compilación y las limitaciones están en [USERSPACE-UPGRADE.md](programs/USERSPACE-UPGRADE.md);
-los números por programa, en [MEASUREMENTS.csv](programs/MEASUREMENTS.csv).
+All eight points are implemented. The technical detail, the build
+decisions and the limitations are in [USERSPACE-UPGRADE.md](programs/USERSPACE-UPGRADE.md);
+the numbers per program in [MEASUREMENTS.csv](programs/MEASUREMENTS.csv).
 
-La batería original se hizo con Linux `6.11.0-forkbank #10`, Bash solo para el login del
-usuario y BusyBox para `/bin/sh` y los servicios. Se probó también una imagen
-sin Bash: el login de respaldo funcionó y luego se restauró la imagen completa.
+The original battery was run with Linux `6.11.0-forkbank #10`, Bash only for the
+user's login and BusyBox for `/bin/sh` and the services. An image without
+Bash was tested too: the fallback login worked, and the complete image was then restored.
 
-- Recuperación física: respaldo del padre **0 → 124 → 0 KiB**.
-- `process-test`: **10/10**, más tres repeticiones completas; también pasaron
-  las suites de shells, Make, MicroPython, red, cola, fork estático/dinámico,
-  atfork y el experimento MMU original.
-- Rootfs final: **7.786.496 bytes**, quedan **77.824 bytes (76 KiB)**.
-- Al finalizar: `ForkShadow=0 KiB`, `MemAvailable=1292 KiB`, kernel sin taint
-  ni BUG/WARNING/OOM/panic en el registro de esa prueba.
+- Physical recovery: the parent's backing **0 → 124 → 0 KiB**.
+- `process-test`: **10/10**, plus three complete repetitions; the suites for
+  shells, Make, MicroPython, network, queue, static/dynamic fork,
+  atfork and the original MMU experiment passed as well.
+- Final rootfs: **7,786,496 bytes**, leaving **77,824 bytes (76 KiB)**.
+- At the end: `ForkShadow=0 KiB`, `MemAvailable=1292 KiB`, kernel without taint
+  or BUG/WARNING/OOM/panic in the log of that test.
 
-No se añaden CPython ni Neovim. No es una MMU completa, COW ni aislamiento:
-se conserva el límite de 512 KiB privados por fork y la restricción sin fork
-multihilo. Las variantes LTO que fallaron en placa no se instalaron.
+CPython and Neovim are not added. It is not a complete MMU, COW or isolation:
+the limit of 512 KiB private per fork and the restriction of no multithreaded
+fork remain. The LTO variants that failed on the board were not installed.
 
-## Ajuste posterior de consola
+## Later console adjustment
 
-Instalado kernel #11: los mensajes `nommu: fork-bank: parent=...` quedan
-desactivados por defecto y pueden habilitarse con el parámetro sysfs
-`/sys/module/nommu/parameters/fork_bank_trace`. No se silencian los errores
-del kernel ni se cambia `/bin/sh`. Rootfs y datos del usuario sin cambios.
-La prueba física comprobó 20 comandos sin trazas, activación explícita y
-otros 20 comandos sin trazas después de desactivarlas. Process-test 10/10,
-Dash y Bash pasaron nuevamente; recuperación del padre 0 → 124 → 0 KiB.
+Kernel #11 installed: the messages `nommu: fork-bank: parent=...` are
+off by default and can be enabled with the sysfs parameter
+`/sys/module/nommu/parameters/fork_bank_trace`. Kernel errors are not
+silenced and `/bin/sh` is not changed. Rootfs and user data unchanged.
+The physical test checked 20 commands without traces, explicit activation and
+another 20 commands without traces after switching them off. Process-test 10/10,
+Dash and Bash passed again; recovery of the parent 0 → 124 → 0 KiB.
 
-Artefacto `out/real-bins/xipImage-fork-quiet`, 3.432.520 bytes, SHA256
+Artifact `out/real-bins/xipImage-fork-quiet`, 3,432,520 bytes, SHA256
 `77ed81553dd833f988035efd827cb616ba55cdddf5eae265ce6e0f5abb2990d4`.
-El kernel #10 anterior se conserva. Logs: `out/flash-kernel-quiet.log` y
+The previous kernel #10 is kept. Logs: `out/flash-kernel-quiet.log` and
 `out/programs/console-cleanup-tested.log`.
 
-## Punto de restauración
+## Restore point
 
 - Kernel: `out/real-bins/xipImage-fork-slice`, SHA256
   `be8ee4b2b104e79a6570a9fb4efc828e772466c0cec28a7bcea4930ef33681f7`.
 - Rootfs: `out/programs/rootfs-shell-tools.cramfs`, SHA256
   `13a96d662b6cfc2b6ad13fba491db4a716848692b16f97c45b58aadc71b13733`.
-- Particiones de datos y las imágenes estables del repositorio se conservan.
+- The data partitions and the repository's stable images are kept.

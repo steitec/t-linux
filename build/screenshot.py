@@ -42,7 +42,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('output')
-    p.add_argument('--host', default='root@esp32s3.fritz.box')
+    p.add_argument('--host', default='root@esp32s3')
     p.add_argument('--raw', help='file with the contents of /dev/fb0')
     p.add_argument('--scale', type=int, default=2)
     args = p.parse_args()

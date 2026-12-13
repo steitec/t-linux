@@ -1,292 +1,292 @@
-# Userspace, memoria y perfiles
+# Userspace, memory and profiles
 
-## Recuperación del backend de fork
+## Recovery in the fork backend
 
-`fork/build-kernel-reclaim.sh` aplica el backend base, el ajuste del scheduler
-y `fork/reclaim.patch` al árbol privado de construcción. También aplica
-`fork/quiet-trace.patch`: las trazas de forks exitosos están apagadas por
-defecto. Produce `out/real-bins/xipImage-fork-quiet` y no flashea.
+`fork/build-kernel-reclaim.sh` applies the base backend, the scheduler adjustment
+and `fork/reclaim.patch` to the private build tree. It also applies
+`fork/quiet-trace.patch`: the traces of successful forks are off by
+default. It produces `out/real-bins/xipImage-fork-quiet` and does not flash.
 
-Cada región mantiene una lista circular de sus bancos. Cuando queda uno:
+Each region keeps a circular list of its banks. When one remains:
 
-1. Se restaura el contenido del superviviente si otro banco estaba residente.
-2. Se retira de la lista que recorre el cambio de contexto.
-3. Se liberan sus páginas de respaldo. Permanece un descriptor pequeño hasta
-   que se desmapea la VMA, para no invalidar referencias durante asignaciones
-   de un fork que puedan dormir. Un fork posterior vuelve a crear las páginas.
+1. The survivor's content is restored if another bank was resident.
+2. It is taken off the list that the context switch walks.
+3. Its backing pages are freed. A small descriptor remains until
+   the VMA is unmapped, so as not to invalidate references during allocations
+   of a fork that may sleep. A later fork creates the pages again.
 
-La exclusión mediante IRQ es válida **solo para el kernel UP actual**.
-No es COW, no aporta protección de memoria, no admite fork multihilo y se
-mantiene el límite de 512 KiB privados por fork. No cambiar esas restricciones
-como efecto lateral de esta optimización.
+The exclusion through IRQs is valid **only for the current UP kernel**.
+It is not COW, gives no memory protection, does not support multithreaded fork, and the
+limit of 512 KiB private per fork remains. Do not change those restrictions
+as a side effect of this optimization.
 
-Se corrigió también la detección de mm compartido: `mm_users` incluye referencias
-temporales de `/proc` y ptrace, no solo tareas. Si hay referencias adicionales,
-se recorre la lista de tareas bajo RCU y se rechazan otros usuarios reales
-del mismo mm. Esto evita que medir un proceso provoque falsos fallos de fork.
+The detection of a shared mm was fixed too: `mm_users` includes temporary
+references from `/proc` and ptrace, not only tasks. If there are additional references,
+the task list is walked under RCU and other real users
+of the same mm are rejected. This keeps measuring a process from causing false fork failures.
 
-Contadores nuevos:
+New counters:
 
-- `/proc/meminfo`: `ForkShadow` son páginas de respaldo actualmente asignadas,
-  incluidas las asignaciones en curso; `ForkRecovered` es el volumen acumulado
-  de respaldos del superviviente liberados, no RAM simultáneamente libre.
-- `/proc/PID/status`: `ForkShadow` es el respaldo de ese mm; `PrivateRAM` suma
-  las regiones privadas `VM_MAPPED_COPY` hasta `vm_top`. Excluye código XIP,
-  memoria del kernel, estructuras administrativas y bibliotecas compartidas.
+- `/proc/meminfo`: `ForkShadow` are the backing pages currently allocated,
+  including allocations in progress; `ForkRecovered` is the accumulated volume
+  of the survivor's backing that was freed, not RAM free at the same time.
+- `/proc/PID/status`: `ForkShadow` is the backing of that mm; `PrivateRAM` adds up
+  the private regions `VM_MAPPED_COPY` up to `vm_top`. It excludes XIP code,
+  kernel memory, administrative structures and shared libraries.
 
-`test-reclaim.py` compila las funciones reales con un simulador UP de
-asignación y listas: restaura al propietario, prueba 100 ciclos anidados,
-inyecta fallos de página y la salida de un hermano durante una asignación.
-ASan/UBSan comprueban el código del host; no sustituyen las pruebas físicas.
-`process-test` comprueba además salida, exec, FD_CLOEXEC, offsets compartidos,
-dup2, exec fallido, SIGPIPE/EPIPE, popen, huérfanos y asignación posterior.
+`test-reclaim.py` compiles the real functions with a UP simulator of
+allocation and lists: it restores the owner, tests 100 nested cycles,
+injects page failures and the exit of a sibling during an allocation.
+ASan/UBSan check the host's code; they do not replace the physical tests.
+`process-test` additionally checks exit, exec, FD_CLOEXEC, shared offsets,
+dup2, failed exec, SIGPIPE/EPIPE, popen, orphans and allocation afterwards.
 
-## Shell del usuario, separada de los servicios
+## The user's shell, separate from the services
 
-`/bin/sh` sigue apuntando a BusyBox; los scripts de arranque no se convierten
-a Bash. `set-user-shell bash` cambia **solo root** en el `/etc/passwd` persistente
-a `/usr/bin/user-shell`, con respaldo en `/etc/passwd.before-user-shell`.
-La sustitución de passwd es mediante archivo temporal y rename; un directorio
-de bloqueo evita dos cambios simultáneos. No cambia contraseñas ni otros usuarios.
+`/bin/sh` still points to BusyBox; the boot scripts are not converted
+to Bash. `set-user-shell bash` changes **only root** in the persistent `/etc/passwd`
+to `/usr/bin/user-shell`, with a backup in `/etc/passwd.before-user-shell`.
+passwd is replaced through a temporary file and rename; a lock
+directory prevents two simultaneous changes. It changes no passwords or other users.
 
-`user-shell` ejecuta Bash para el usuario si existe. En un perfil sin Bash
-usa BusyBox, para que cambiar de imagen no deje un login roto.
-Para revertir: `set-user-shell sh`. Requiere volver a iniciar sesión.
+`user-shell` runs Bash for the user if it exists. In a profile without Bash
+it uses BusyBox, so that changing the image does not leave a broken login.
+To go back: `set-user-shell sh`. It requires logging in again.
 
-La corrección de hush conserva el argv[0] original para el login y `$0`,
-pero elimina el prefijo `-` **solo del nombre usado para reejecuciones internas
-NOMMU**. Así las sustituciones/heredocs no vuelven a cargar el perfil.
-`hush-login-test.sh` comprueba un login real `-sh`, un perfil temporal cargado
-una vez, sustituciones anidadas y conservación de `$0`.
+The hush fix keeps the original argv[0] for the login and `$0`,
+but removes the `-` prefix **only from the name used for internal NOMMU
+re-executions**. That way substitutions/heredocs do not load the profile again.
+`hush-login-test.sh` checks a real `-sh` login, a temporary profile loaded
+once, nested substitutions and preservation of `$0`.
 
-## Mediciones
+## Measurements
 
 ```sh
 programbench -- /bin/bash /usr/share/program-tests/bash-test.sh
 programbench -t 20 -- /usr/bin/make -j2
 ```
 
-El hijo usa ptrace para detenerse inmediatamente después de `exec`, antes de
-ejecutar código de usuario. Se mide `PrivateRAM` en ese punto y luego se libera
-el trazado. Se muestrea al proceso y `/proc/meminfo`, solicitando intervalos
-de 10 ms. La lectura de `/proc` también consume tiempo y RAM.
+The child uses ptrace to stop immediately after `exec`, before
+running user code. `PrivateRAM` is measured at that point and then the tracing
+is released. The process and `/proc/meminfo` are sampled, asking for intervals
+of 10 ms. Reading `/proc` takes time and RAM too.
 
-Si el medidor posee el terminal en primer plano, se lo cede temporalmente
-al grupo del hijo y lo restaura al terminar. Sin esa operación, un ioctl de
-terminal puede detener al hijo con SIGTTOU: no era un cuelgue de socat.
-No se toma el terminal de un trabajo ajeno. La cola, en cambio, ejecuta
-trabajos no interactivos; detecta hijos detenidos y los termina con un
-diagnóstico en lugar de esperar silenciosamente hasta el timeout.
+If the meter owns the terminal in the foreground, it hands it over temporarily
+to the child's group and restores it at the end. Without that operation a terminal
+ioctl can stop the child with SIGTTOU: it was not a hang of socat.
+The terminal of somebody else's job is not taken. The queue, on the other hand, runs
+non-interactive jobs; it detects stopped children and ends them with a
+diagnostic instead of waiting silently until the timeout.
 
-- `elf_bytes`: tamaño del archivo ejecutado; **no** el coste comprimido ni el
-  de sus bibliotecas. Los enlaces nc/netcat usan el ELF completo de BusyBox.
-- `exec_private_kib`: regiones privadas al terminar el cargador del kernel;
-  todavía no incluye toda la inicialización del runtime.
-- `sampled_peak_private_kib`, `sampled_own_shadow_kib`: máximos observados del
-  proceso principal. Pueden perder picos cortos; no suman sus descendientes.
-- `global_shadow_delta_kib`: máximo muestreado global menos el valor inicial;
-  incluye descendientes y cualquier servicio concurrente.
-- `global_recovered_kib`: volumen global liberado durante la ejecución.
-- `launch_ms`: creación del hijo, exec y observación del stop.
-- `instrumented_run_ms`: tiempo de pared bajo muestreo, no tiempo de CPU puro.
-- `-1` significa dato no disponible, no cero. Se conserva el estado de salida.
+- `elf_bytes`: size of the executed file; **not** the compressed cost or that
+  of its libraries. The links nc/netcat use the complete BusyBox ELF.
+- `exec_private_kib`: private regions when the kernel's loader finishes;
+  it does not yet include all the initialization of the runtime.
+- `sampled_peak_private_kib`, `sampled_own_shadow_kib`: maxima observed in the
+  main process. They can miss short peaks; they do not add its descendants.
+- `global_shadow_delta_kib`: sampled global maximum minus the initial value;
+  it includes descendants and any concurrent service.
+- `global_recovered_kib`: global volume freed during the run.
+- `launch_ms`: creation of the child, exec and observation of the stop.
+- `instrumented_run_ms`: wall time under sampling, not pure CPU time.
+- `-1` means value not available, not zero. The exit status is kept.
 
-En el primer fork de una región aún no compartida se asignan **dos** respaldos
-(padre e hijo), además del original y de metadatos del proceso. Por ello un
-proceso con P KiB privados puede requerir aproximadamente **2P KiB adicionales**
-para su primer fork. En una familia que ya está compartiendo esa región basta
-el respaldo adicional del nuevo hijo. El registro `fork-bank` muestra P real
-en cada fork exitoso; no deducirlo del tamaño del archivo ELF.
+In the first fork of a region not yet shared, **two** backings are allocated
+(parent and child), besides the original and the process's metadata. So
+a process with P private KiB can need approximately **2P additional KiB**
+for its first fork. In a family already sharing that region
+the additional backing of the new child is enough. The `fork-bank` log shows the real P
+of each successful fork; do not deduce it from the size of the ELF file.
 
-Desde el kernel #11, ese registro es opcional, para no llenar la consola ni
-el buffer de dmesg durante el uso normal. Para una medición deliberada:
+Since kernel #11 that log is optional, so as not to fill the console or
+the dmesg buffer during normal use. For a deliberate measurement:
 
 ```sh
 echo Y > /sys/module/nommu/parameters/fork_bank_trace
-# Ejecutar la carga a medir
+# Run the load to be measured
 echo N > /sys/module/nommu/parameters/fork_bank_trace
 ```
 
-Requiere root y vuelve a N al reiniciar. No cambia el nivel global de printk,
-no oculta errores y no desactiva `/proc` ni la recuperación de memoria.
-Para activarlo desde el arranque existe `nommu.fork_bank_trace=1` como
-parámetro del kernel; la imagen normal no lo incluye.
+It requires root and returns to N on reboot. It does not change the global printk level,
+hides no errors and does not disable `/proc` or the memory recovery.
+To enable it from the boot there is `nommu.fork_bank_trace=1` as a
+kernel parameter; the normal image does not include it.
 
-### Datos medidos
+### Measured data
 
-[MEASUREMENTS.csv](MEASUREMENTS.csv) registra una ejecución representativa de
-cada carga en el ESP32, kernel #10, con la shell ligera durante las mediciones.
-Los tiempos no sirven para comparar velocidad entre programas: las cargas son
-distintas y están instrumentadas. La suite interactiva de Bash se probó también
-por separado dentro del login real.
+[MEASUREMENTS.csv](MEASUREMENTS.csv) records one representative run of
+each load on the ESP32, kernel #10, with the light shell during the measurements.
+The times are no use for comparing speed between programs: the loads are
+different and instrumented. Bash's interactive suite was also tested
+separately inside the real login.
 
-| Programa | ELF instalado | RAM al exec | Pico privado observado | Respaldos adicionales de un primer fork, hasta |
+| Program | Installed ELF | RAM at exec | Observed private peak | Additional backing of a first fork, up to |
 |---|---:|---:|---:|---:|
-| Bash | 780.692 B | 140 KiB | 276 KiB | 552 KiB |
-| Dash | 94.796 B | 84 KiB | 140 KiB | 280 KiB |
-| Make | 195.360 B | 92 KiB | 216 KiB | 432 KiB |
-| MicroPython | 311.788 B | 104 KiB | 308 KiB | 616 KiB |
-| socat | 242.092 B | 108 KiB | 184 KiB | 304 KiB |
+| Bash | 780,692 B | 140 KiB | 276 KiB | 552 KiB |
+| Dash | 94,796 B | 84 KiB | 140 KiB | 280 KiB |
+| Make | 195,360 B | 92 KiB | 216 KiB | 432 KiB |
+| MicroPython | 311,788 B | 104 KiB | 308 KiB | 616 KiB |
+| socat | 242,092 B | 108 KiB | 184 KiB | 304 KiB |
 
-La última columna se calcula como 2P a partir de P observado en los registros
-reales de fork, no del pico de RAM ni de la lectura muestreada de ForkShadow.
-Excluye estructuras de proceso y tablas. En el login interactivo, Bash usó
-344–380 KiB privados según el estado de Readline y las variables de las pruebas.
-La RAM al exec no es esa huella interactiva final.
+The last column is calculated as 2P from the P observed in the real fork
+logs, not from the RAM peak or the sampled reading of ForkShadow.
+It excludes process structures and tables. In the interactive login Bash used
+344–380 private KiB depending on the state of Readline and the variables of the tests.
+The RAM at exec is not that final interactive footprint.
 
-nc utiliza el mismo ELF de BusyBox, de 846.033 B: no hay un segundo ejecutable
-de ese tamaño. En `--help` se observaron 40 KiB iniciales y 76 KiB privados,
-sin fork. TCP/UDP se comprueban con la suite de red, no con la ayuda.
+nc uses the same BusyBox ELF, of 846,033 B: there is no second executable
+of that size. With `--help`, 40 KiB initially and 76 private KiB were observed,
+without fork. TCP/UDP are checked with the network suite, not with the help.
 
-## Cola de trabajos
+## Job queue
 
 ```sh
 jobq -j 2 -m 256 -r 512 -w 30 -t 60 -- \
-  /usr/bin/make -j1 ::: /bin/bash /home/tarea.sh
+  /usr/bin/make -j1 ::: /bin/bash /home/task.sh
 ```
 
-`:::` separa comandos, sin interpretación implícita por una shell. `-j`
-limita trabajadores; `-m` declara el presupuesto de RAM por trabajo en KiB;
-`-r` deja una reserva; `-w` limita la espera de admisión y `-t` el tiempo de
-cada trabajo. Hasta 64 trabajos y 32 trabajadores por invocación.
+`:::` separates commands, without implicit interpretation by a shell. `-j`
+limits the workers; `-m` declares the RAM budget per job in KiB;
+`-r` leaves a reserve; `-w` limits the wait for admission and `-t` the time of
+each job. Up to 64 jobs and 32 workers per call.
 
-La admisión consulta MemAvailable, reserva la reserva declarada y el
-presupuesto aún no consumido de trabajos activos. Ya no reserva nada para la
-copia de sí misma: lanza con `posix_spawn`, que en esta libc cae en `vfork`
-y no copia la memoria de la cola, así que el trabajo no cuesta un banco de
-fork. Si no alcanza, espera. ENOMEM/EAGAIN reales se reintentan con límite.
-Informa START/WAIT/EXIT y propaga fallos.
+Admission looks at MemAvailable, and sets aside the declared reserve and the
+budget not yet used by active jobs. It no longer reserves anything for the
+copy of itself: it launches with `posix_spawn`, which in this libc falls back to `vfork`
+and does not copy the queue's memory, so the job does not cost a fork
+bank. If there is not enough, it waits. Real ENOMEM/EAGAIN are retried with a limit.
+It reports START/WAIT/EXIT and propagates failures.
 
-`posix_spawn` en NOMMU solo funciona sin `file_actions`: en cuanto recibe
-alguna, uClibc intenta `fork()` y devuelve `ENOSYS` porque no lo hay
-(`librt/spawn.c`). La cola no los necesita — el grupo de proceso y los
-manejadores por defecto se piden con atributos, y `POSIX_SPAWN_USEVFORK`
-evita que esos atributos descarten el camino de `vfork`.
+`posix_spawn` on NOMMU only works without `file_actions`: as soon as it receives
+any, uClibc tries `fork()` and returns `ENOSYS` because there is none
+(`librt/spawn.c`). The queue does not need them — the process group and the
+default handlers are requested with attributes, and `POSIX_SPAWN_USEVFORK`
+keeps those attributes from ruling out the `vfork` path.
 
-Es un control cooperativo, **no una garantía contra OOM**: los trabajos pueden
-superar su presupuesto, otros servicios consumir memoria y NOMMU requiere
-a veces bloques contiguos. Los trabajos no deben daemonizarse ni abandonar
-su grupo de procesos si quieren quedar cubiertos por la cancelación/timeout.
+It is a cooperative control, **not a guarantee against OOM**: jobs can
+exceed their budget, other services can use memory, and NOMMU sometimes needs
+contiguous blocks. Jobs must not daemonize or leave
+their process group if they want to stay covered by cancellation/timeout.
 
-## Selección y construcción
+## Selection and build
 
 ```sh
-python3 experiments/mmu-poc/programs/image-profiles.py plan --profile bash-red
-python3 experiments/mmu-poc/programs/image-profiles.py plan --profile python-automatizacion
+python3 experiments/mmu-poc/programs/image-profiles.py plan --profile bash-network
+python3 experiments/mmu-poc/programs/image-profiles.py plan --profile python-automation
 python3 experiments/mmu-poc/programs/image-profiles.py plan --programs bash,micropython
 python3 experiments/mmu-poc/programs/image-profiles.py build --profile all
-# Opcional: reconstruir los programas seleccionados después de mostrar la estimación
+# Optional: rebuild the selected programs after showing the estimate
 python3 experiments/mmu-poc/programs/image-profiles.py build --profile all --compile
 ```
 
-Requiere el toolchain y la imagen base de este experimento. `plan` no compila;
-usa costes medidos incluidos en `profile-costs.json`. Son marginales de cramfs
-XIP: alineación y deduplicación impiden prometer una suma exacta. `build`
-comprueba el tamaño real contra **0x780000**, la integridad cramfs y genera
-un JSON de inventario/hash. Rechaza sobrescrituras salvo `--replace` explícito.
-No flashea ni modifica las particiones `/etc` y `/home`.
+It needs the toolchain and the base image of this experiment. `plan` does not compile;
+it uses measured costs included in `profile-costs.json`. They are marginal costs of
+cramfs XIP: alignment and deduplication make it impossible to promise an exact sum. `build`
+checks the real size against **0x780000** and the cramfs integrity, and generates
+a JSON with inventory/hash. It refuses to overwrite unless `--replace` is given explicitly.
+It does not flash or modify the partitions `/etc` and `/home`.
 
-Todos los perfiles conservan los servicios originales, BusyBox/nc, libfork,
-las herramientas MMU y los diagnósticos de procesos. La selección controla
-el MicroPython **nativo**; el antiguo payload experimental de mmu-run se conserva.
-No incluyen CPython ni Neovim. Los programas mantienen sus nombres y rutas.
-Make y MicroPython incluyen Dash para sus pruebas y scripts auxiliares;
-esa dependencia aparece también al resolver selecciones personalizadas.
+All profiles keep the original services, BusyBox/nc, libfork,
+the MMU tools and the process diagnostics. The selection controls
+the **native** MicroPython; the old experimental payload of mmu-run is kept.
+They include neither CPython nor Neovim. The programs keep their names and paths.
+Make and MicroPython include Dash for their tests and helper scripts;
+that dependency also appears when resolving custom selections.
 
-## Reducción y decisiones de compilación
+## Size reduction and build decisions
 
-`compare-size.sh` construye Dash y Make con `-Os`, `-Oz`, `-Oz -flto`, sin
-sustituir automáticamente la variante instalada. Los constructores de
-BusyBox y MicroPython aceptan `OPT_VARIANT`; los resultados físicos deciden
-qué usa el generador, no solo el menor tamaño.
+`compare-size.sh` builds Dash and Make with `-Os`, `-Oz`, `-Oz -flto`, without
+automatically replacing the installed variant. The builders of
+BusyBox and MicroPython accept `OPT_VARIANT`; the physical results decide
+what the generator uses, not only the smallest size.
 
-`strip-rootfs.py --section-headers` elimina directorios de secciones y
-metadatos offline de una copia. Verifica cada program header y **todos sus
-bytes de segmento**, permitiendo cambiar únicamente e_shoff/e_shentsize/
-e_shnum/e_shstrndx del encabezado ELF. Si cambian offsets, permisos, tamaños,
-código, datos, relocaciones o tablas dinámicas, conserva el original.
-Los originales para depuración permanecen en out; fib.elf y timeout.elf se
-conservan porque strip intenta quitarles un PT_LOAD vacío.
+`strip-rootfs.py --section-headers` removes section directories and
+offline metadata from a copy. It verifies each program header and **all of its
+segment bytes**, allowing only e_shoff/e_shentsize/
+e_shnum/e_shstrndx of the ELF header to change. If offsets, permissions, sizes,
+code, data, relocations or dynamic tables change, it keeps the original.
+The originals for debugging stay in out; fib.elf and timeout.elf are
+kept because strip tries to remove an empty PT_LOAD from them.
 
-`test-strip-sections.py` prueba la equivalencia y que corromper un byte de
-código se detecta. Los ejecutables y bibliotecas instalados deben volver a
-probarse en la placa después del empaquetado.
+`test-strip-sections.py` tests the equivalence and that corrupting one byte of
+code is detected. The installed executables and libraries have to be
+tested on the board again after packaging.
 
-Resultados de variantes (tamaño de archivo antes de quitar el directorio de
-secciones; mismas funciones configuradas):
+Results of the variants (file size before removing the section
+directory; the same functions configured):
 
-| Programa | -Os | -Oz | -Oz + LTO | Decisión física |
+| Program | -Os | -Oz | -Oz + LTO | Physical decision |
 |---|---:|---:|---:|---|
-| Dash | 95.956 B | 95.956 B | 90.924 B | Conservar -Os: LTO falló en sustituciones con programas externos |
-| GNU Make | 202.032 B | 202.032 B | 196.464 B | Conservar LTO: pasó -j2, dependencias, dry-run y errores |
-| MicroPython | 312.948 B | 312.948 B | 298.328 B | Conservar -Os: LTO produjo SIGSEGV al arrancar |
-| BusyBox con nc | 847.192 B | No medido | 843.288 B | Conservar -Os: LTO rechazó inittab al arrancar |
+| Dash | 95,956 B | 95,956 B | 90,924 B | Keep -Os: LTO failed in substitutions with external programs |
+| GNU Make | 202,032 B | 202,032 B | 196,464 B | Keep LTO: passed -j2, dependencies, dry-run and errors |
+| MicroPython | 312,948 B | 312,948 B | 298,328 B | Keep -Os: LTO produced SIGSEGV at the start |
+| BusyBox with nc | 847,192 B | Not measured | 843,288 B | Keep -Os: LTO rejected inittab at boot |
 
-MicroPython con LTO y `-fno-semantic-interposition` dio 298.344 B: no mejoró
-el tamaño y no se seleccionó. Bash y socat conservan sus variantes LTO que
-ya funcionaban; las suites se repiten tras el empaquetado.
+MicroPython with LTO and `-fno-semantic-interposition` gave 298,344 B: it did not improve
+the size and was not selected. Bash and socat keep their LTO variants, which
+already worked; the suites are repeated after packaging.
 
-## Resultado físico y artefactos finales
+## Physical result and final artifacts
 
-Pruebas del 5 de septiembre de 2026, ESP32-S3 N16R8 conectado por COM.
-Esta batería completa se realizó con kernel `6.11.0-forkbank #10` y el perfil completo.
-El ajuste posterior #11 de trazas conserva ese rootfs; véase
-[UPGRADE.md](../UPGRADE.md#ajuste-posterior-de-consola) para su hash y pruebas.
-Los artefactos y logs de `out/` son locales e ignorados por Git; no se publicaron.
+Tests of 5 September 2026, ESP32-S3 N16R8 connected over COM.
+This complete battery was run with kernel `6.11.0-forkbank #10` and the complete profile.
+The later adjustment #11 of the traces keeps that rootfs; see
+[UPGRADE.md](../UPGRADE.md#later-console-adjustment) for its hash and tests.
+The artifacts and logs in `out/` are local and ignored by Git; they were not published.
 
-| Artefacto | Bytes | SHA256 |
+| Artifact | Bytes | SHA256 |
 |---|---:|---|
-| `out/real-bins/xipImage-fork-reclaim` | 3.432.520 | `c74c636a9b3fb1e8e4a2c92782df033863fe928f19022aa926deba351d1ba869` |
-| `out/programs/rootfs-upgrade-final.cramfs` | 7.786.496 | `596bc07182e7db0e5610c0a8ecf1b63e3d84f23feef1846043c9abd1f069eab7` |
+| `out/real-bins/xipImage-fork-reclaim` | 3,432,520 | `c74c636a9b3fb1e8e4a2c92782df033863fe928f19022aa926deba351d1ba869` |
+| `out/programs/rootfs-upgrade-final.cramfs` | 7,786,496 | `596bc07182e7db0e5610c0a8ecf1b63e3d84f23feef1846043c9abd1f069eab7` |
 
-`rootfs-all.cramfs` y `rootfs-upgrade-reproduced.cramfs` se reconstruyeron
-y compararon byte a byte con el rootfs instalado. Se verificó el hash durante
-el flasheo. No se sobrescribieron las imágenes estables del repositorio.
+`rootfs-all.cramfs` and `rootfs-upgrade-reproduced.cramfs` were rebuilt
+and compared byte by byte with the installed rootfs. The hash was verified during
+flashing. The repository's stable images were not overwritten.
 
-| Selección construida | Rootfs | Libre en partición |
+| Selection built | Rootfs | Free in the partition |
 |---|---:|---:|
-| all | 7.786.496 B | 77.824 B |
-| bash-red | 7.487.488 B | 376.832 B |
-| python-automatizacion | 6.750.208 B | 1.114.112 B |
-| personalizada: bash,micropython (incluye Dash) | 7.348.224 B | 516.096 B |
+| all | 7,786,496 B | 77,824 B |
+| bash-network | 7,487,488 B | 376,832 B |
+| python-automation | 6,750,208 B | 1,114,112 B |
+| custom: bash,micropython (includes Dash) | 7,348,224 B | 516,096 B |
 
-Se flasheó además `rootfs-python-final.cramfs`, sin Bash: el login persistente
-usó BusyBox correctamente y pasaron MicroPython y Make. Luego se restauró
-el perfil completo. Ese ensayo precede al último ajuste de terminal de las
-herramientas de medición; los perfiles canónicos se reconstruyeron después
-con ese ajuste y se comprobaron en host. No se afirma haber arrancado cada
-combinación personalizada en placa.
+`rootfs-python-final.cramfs`, without Bash, was flashed as well: the persistent login
+used BusyBox correctly, and MicroPython and Make passed. The complete
+profile was then restored. That trial precedes the last terminal adjustment of the
+measuring tools; the canonical profiles were rebuilt afterwards
+with that adjustment and checked on the host. It is not claimed that every
+custom combination has booted on the board.
 
-Resultados del registro final `out/programs/board-upgrade-final.log`:
+Results of the final log `out/programs/board-upgrade-final.log`:
 
-- `process-test` 10/10, más tres repeticiones completas. Cada ejecución
-  incluye 24 forks repetidos y retorno de respaldos propios a cero.
-- Recuperación medida del padre: **0 → 124 → 0 KiB**. Exec también libera
-  su respaldo mientras el hijo sigue vivo con una imagen nueva.
-- Bash interactivo: arrays, arrays asociativos, regex, subshell independiente,
-  pipelines, PIPESTATUS, sustitución de procesos, mapfile, wait y señales.
-- Hush login: perfil cargado una vez, 20 sustituciones anidadas, `$0` y heredoc.
-- Dash, Make LTO (`-j2`, dependencias, no-op, dry-run, error esperado),
-  MicroPython nativo (incluidos cinco forks reales e IPC), y red con socat/nc
-  (TCP, UDP y sockets Unix): suites completas aprobadas.
-- Cola: límite de concurrencia, espera por presupuesto, exec fallido,
-  timeout y detección de un hijo detenido con SIGSTOP.
-- Fork estático 5/5, dinámico 5/5 y callbacks atfork aprobados.
-- MMU A/B/A/B: 103/1006/106/1012, alias desactivado; Fibonacci(20)=6765.
-- socat con salida al terminal bajo programbench terminó con código 0;
-  se restauró el terminal. Escaneo Wi-Fi: cinco redes detectadas.
+- `process-test` 10/10, plus three complete repetitions. Each run
+  includes 24 repeated forks and its own backing returning to zero.
+- Measured recovery of the parent: **0 → 124 → 0 KiB**. Exec also frees
+  its backing while the child stays alive with a new image.
+- Interactive Bash: arrays, associative arrays, regex, independent subshell,
+  pipelines, PIPESTATUS, process substitution, mapfile, wait and signals.
+- Hush login: profile loaded once, 20 nested substitutions, `$0` and heredoc.
+- Dash, Make LTO (`-j2`, dependencies, no-op, dry-run, expected error),
+  native MicroPython (including five real forks and IPC), and network with socat/nc
+  (TCP, UDP and Unix sockets): complete suites passed.
+- Queue: concurrency limit, waiting for budget, failed exec,
+  timeout and detection of a child stopped with SIGSTOP.
+- Static fork 5/5, dynamic 5/5 and atfork callbacks passed.
+- MMU A/B/A/B: 103/1006/106/1012, alias deactivated; Fibonacci(20)=6765.
+- socat with output to the terminal under programbench ended with code 0;
+  the terminal was restored. Wi-Fi scan: five networks detected.
 
-Instantánea al terminar: MemFree 1356 KiB, MemAvailable 1292 KiB,
-ForkShadow 0 KiB, ForkRecovered 45176 KiB acumulados. El último valor cuenta
-memoria recuperada a lo largo de muchos forks, **no** RAM física disponible.
-Taint 0, sin BUG, WARNING, OOM, fallos de asignación de páginas ni panic en
-el registro de esta batería. No equivale a una prueba de duración ilimitada.
+Snapshot at the end: MemFree 1356 KiB, MemAvailable 1292 KiB,
+ForkShadow 0 KiB, ForkRecovered 45176 KiB accumulated. The last value counts
+memory recovered over many forks, **not** available physical RAM.
+Taint 0, no BUG, WARNING, OOM, page allocation failures or panic in
+the log of this battery. It does not amount to a test of unlimited duration.
 
-Evidencia adicional local:
+Additional local evidence:
 
-- `out/programs/board-benchmark-fixed.log`: cargas medidas del CSV.
-- `out/programs/board-profile-python.log`: arranque sin Bash y suites.
-- `out/programs/flash-upgrade-final.log`: escritura/verificación del rootfs final.
-- `out/flash-kernel-proc-users.log`: escritura/verificación del kernel #10.
-- Host: test-reclaim con ASan/UBSan, test-process-tools (incluido ptrace),
-  prueba PTY del medidor, test-strip-sections, test-profiles y test-serial.
+- `out/programs/board-benchmark-fixed.log`: measured loads of the CSV.
+- `out/programs/board-profile-python.log`: boot without Bash and suites.
+- `out/programs/flash-upgrade-final.log`: writing/verification of the final rootfs.
+- `out/flash-kernel-proc-users.log`: writing/verification of kernel #10.
+- Host: test-reclaim with ASan/UBSan, test-process-tools (including ptrace),
+  PTY test of the meter, test-strip-sections, test-profiles and test-serial.

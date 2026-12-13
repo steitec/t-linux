@@ -18,8 +18,8 @@ BUILD = (REPO.parent / 'refs/esp32-linux-build/build').resolve()
 HOST = BUILD / 'build-buildroot-esp32s3_devkit_c1_16m/host'
 LIMIT = 0x780000
 PROFILES = {'all': ['bash', 'dash', 'make', 'micropython', 'socat'],
-            'bash-red': ['bash', 'dash', 'make', 'socat'],
-            'python-automatizacion': ['dash', 'make', 'micropython'], 'base': []}
+            'bash-network': ['bash', 'dash', 'make', 'socat'],
+            'python-automation': ['dash', 'make', 'micropython'], 'base': []}
 PACKAGES = {
     'bash': {'binary': 'bin/bash', 'source': 'programs/bash',
              'extras': ['usr/share/bash', 'usr/share/licenses/bash', 'usr/share/program-tests/bash-test.sh']},

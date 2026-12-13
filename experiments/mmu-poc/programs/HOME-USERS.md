@@ -1,15 +1,15 @@
-# Web, usuarios y sesiones
+# Web, users and sessions
 
-Sin sudo ni doas, por decisión del usuario. Bash sigue siendo la shell de
-usuario; `/bin/sh` sigue siendo BusyBox para los servicios. No se modifica
-el kernel ni se necesita hardware adicional.
+Without sudo or doas, by decision of the user. Bash is still the user's
+shell; `/bin/sh` is still BusyBox for the services. The kernel is not
+modified and no additional hardware is needed.
 
-## Web y datos persistentes
+## Web and persistent data
 
-El servidor busca `/home/www/index.html` y `/home/www/cgi-bin/`. Ya no hay
-`/www` en rootfs. Los archivos iniciales se conservan comprimidos en
-`/usr/share/esp32-home/www.tar.gz` para sembrar una partición home nueva:
-no se sirven desde ese archivo ni se pisan cambios del usuario al arrancar.
+The server looks for `/home/www/index.html` and `/home/www/cgi-bin/`. There is no
+`/www` in the rootfs any more. The initial files are kept compressed in
+`/usr/share/esp32-home/www.tar.gz` to seed a new home partition:
+they are not served from that file, and user changes are not overwritten at boot.
 
 ```sh
 nano /home/www/index.html
@@ -18,30 +18,30 @@ web-server status
 web-server off
 ```
 
-HTTP se ejecuta como `www-data`, no root. El HTML y CGI originales no cambian.
-Un CGI nuevo debe ser ejecutable y poder leer sus dependencias como www-data.
-No conceder escritura general sobre el contenido ni colocar secretos ahí.
-No se agrega autenticación HTTP ni una API de administración remota.
+HTTP runs as `www-data`, not root. The original HTML and CGI do not change.
+A new CGI must be executable and able to read its dependencies as www-data.
+Do not grant general write access to the content or put secrets there.
+No HTTP authentication or remote administration API is added.
 
-`home-init` siembra únicamente archivos ausentes sobre `/home` JFFS2 montada
-en escritura. `S06home-users` lo ejecuta durante el arranque. Tras actualizar
-solo rootfs en una instalación existente, ejecutar como root:
+`home-init` seeds only missing files on `/home`, JFFS2 mounted
+for writing. `S06home-users` runs it during the boot. After updating
+only the rootfs of an existing installation, run as root:
 
 ```sh
 home-users-setup
 ```
 
-La instalación inicial descomprime con `gzip -dc` y extrae con `tar -xf`:
-el BusyBox seleccionado no admite `tar -z`. Un gzip dañado aborta la siembra
-y elimina su directorio temporal; el próximo arranque puede reintentar.
+The initial installation decompresses with `gzip -dc` and extracts with `tar -xf`:
+the selected BusyBox does not support `tar -z`. A damaged gzip aborts the seeding
+and removes its temporary directory; the next boot can try again.
 
-Instala el hook y el perfil inicial sin reemplazar cuentas, contraseñas,
-web personalizada o archivos existentes. La migración conserva el estado
-activado/desactivado de HTTP y rechaza servicios personalizados en el puerto 80.
-El README inicial de `/home/root` comienza con
+It installs the hook and the initial profile without replacing existing accounts, passwords,
+customized web or files. The migration keeps the enabled/disabled
+state of HTTP and rejects customized services on port 80.
+The initial README of `/home/root` starts with
 `Hi, Welcome to Linux on esp32-S3 !!!`.
 
-## Usuarios y permisos
+## Users and permissions
 
 ```sh
 adduser -s /usr/bin/user-shell alice
@@ -50,86 +50,86 @@ passwd
 exit
 ```
 
-`adduser` solicita contraseña y crea `/home/alice`, propiedad del usuario,
-con modo 0700. Su perfil inicial establece umask 077. `passwd` cambia
-contraseñas; `su -` solicita la contraseña de root desde otro usuario.
-`addgroup alice GRUPO`, `delgroup alice GRUPO`, `groups alice` administran grupos.
-No hay elevación automática por pertenecer a wheel: **sudo/doas no están**.
+`adduser` asks for a password and creates `/home/alice`, owned by the user,
+with mode 0700. Its initial profile sets umask 077. `passwd` changes
+passwords; `su -` asks for root's password from another user.
+`addgroup alice GROUP`, `delgroup alice GROUP`, `groups alice` manage groups.
+There is no automatic elevation from belonging to wheel: **sudo/doas are not there**.
 
-BusyBox es root:root 4755 en la imagen. Su tabla de applets descarta privilegios
-en herramientas ordinarias y permite a su/passwd aplicar sus comprobaciones.
-El bit se establece después de modificar los ELF: strip puede eliminarlo.
-No convertir shells ni dtach en SUID.
+BusyBox is root:root 4755 in the image. Its applet table drops privileges
+in ordinary tools and lets su/passwd apply their checks.
+The bit is set after modifying the ELFs: strip can remove it.
+Do not make shells or dtach SUID.
 
-Los permisos Unix funcionan, pero este kernel NOMMU **no tiene aislamiento
-de memoria por hardware**. Las cuentas no convierten la placa en un entorno
-seguro para ejecutar código hostil o dar acceso a usuarios no confiables.
+Unix permissions work, but this NOMMU kernel **has no hardware
+memory isolation**. The accounts do not turn the board into a safe
+environment for running hostile code or giving access to untrusted users.
 
-## Sesiones y trabajos
+## Sessions and jobs
 
 ```sh
-session trabajo
-# Ctrl-] desconecta de la sesión sin terminar su shell.
+session work
+# Ctrl-] detaches from the session without ending its shell.
 session list
-session trabajo
-# exit dentro de la sesión termina su shell.
+session work
+# exit inside the session ends its shell.
 ```
 
-`session` usa dtach original 0.9, con sockets en `/tmp/dtach-UID` (0700).
-Cada sesión es independiente. No es tmux: no agrega paneles ni historial
-visual persistente. Para crear sin adjuntar: `session start nombre COMANDO`.
-Los nombres admiten letras, números, guion y guion bajo.
+`session` uses original dtach 0.9, with sockets in `/tmp/dtach-UID` (0700).
+Each session is independent. It is not tmux: it adds no panes or persistent
+visual history. To create one without attaching: `session start name COMMAND`.
+Names may contain letters, digits, hyphen and underscore.
 
-Las sesiones usan Dash por defecto (BusyBox sh si no está instalado), para
-dejar RAM para adjuntar clientes y lanzar programas. El login principal sigue
-en Bash. Bash explícito: `session trabajo /bin/bash -l`. Una consola principal
-más dos Bash adicionales agotaron RAM al intentar adjuntar el segundo cliente;
-no se recomienda esa combinación. No se impone un límite artificial de procesos.
+The sessions use Dash by default (BusyBox sh if it is not installed), to
+leave RAM for attaching clients and launching programs. The main login stays
+on Bash. Explicit Bash: `session work /bin/bash -l`. One main console
+plus two additional Bash exhausted the RAM when attaching the second client;
+that combination is not recommended. No artificial process limit is imposed.
 
-Durante las pruebas de la imagen diagnóstica se agotó RAM también al lanzar `id` con
-dos Bash interactivos, y al ejecutar `session list` desde Bash con dos
-sesiones Dash abiertas. Para la prueba de varias sesiones, la consola
-principal se cambia temporalmente con `exec /usr/bin/dash -i`; al terminar
-se recupera Bash con `exec /bin/bash -l`. El test de `nohup` se ejecuta por
-separado, sin las dos sesiones. Son límites medidos de concurrencia, no una
-promesa de que cualquier programa pueda ejecutarse dentro de esas sesiones.
+During the tests of the diagnostic image the RAM was also exhausted when launching `id` with
+two interactive Bash, and when running `session list` from Bash with two
+Dash sessions open. For the test of several sessions the main
+console is switched temporarily with `exec /usr/bin/dash -i`; at the end
+Bash is brought back with `exec /bin/bash -l`. The `nohup` test is run
+separately, without the two sessions. These are measured concurrency limits, not a
+promise that any program can run inside those sessions.
 
-Para un proceso que no necesita terminal:
+For a process that needs no terminal:
 
 ```sh
 nohup micropython /home/root/task.py > /home/root/task.log 2>&1 < /dev/null &
 ```
 
-`&` solo lo manda al fondo; nohup evita que SIGHUP lo termine y las
-redirecciones lo independizan del terminal. Sobrevive al cierre de COM si
-la placa sigue alimentada y el programa de consola no la resetea con DTR/RTS.
-Ni dtach ni nohup sobreviven a reinicios o pérdida de alimentación.
-Cada shell/proceso consume RAM; no hay un número ilimitado de sesiones.
+`&` only sends it to the background; nohup keeps SIGHUP from ending it and the
+redirections make it independent of the terminal. It survives closing COM if
+the board stays powered and the console program does not reset it with DTR/RTS.
+Neither dtach nor nohup survives reboots or a loss of power.
+Each shell/process uses RAM; the number of sessions is not unlimited.
 
-En este PC Linux se verificó la consola incluida, que abre DTR/RTS juntas
-para evitar el pulso de reset producido al cambiarlas por separado:
+On this Linux PC the included console was verified, which opens DTR/RTS together
+to avoid the reset pulse produced by changing them separately
+(`python` is one with pySerial, such as the one esptool is installed with):
 
 ```sh
-/home/paulneja/.local/share/pipx/venvs/esptool/bin/python \
-  experiments/mmu-poc/serial-probe.py \
+python experiments/mmu-poc/serial-probe.py \
   /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E071013-if00 --terminal
 ```
 
-Pulsar Enter para ver el prompt. Ctrl-] se envía a dtach; Ctrl-X cierra la
-consola del PC. No inicia sesión automáticamente ni registra contraseñas.
-En otra máquina usar Python con pySerial 3.x y el puerto correspondiente.
-La apertura atómica es POSIX; no se promete el mismo comportamiento en Windows
-ni con otro programa que cambie las líneas de reset. La implementación usa
-dos hooks internos de pySerial, cubiertos por prueba local: revisar al actualizarlo.
-pySerial documenta este riesgo de pulsos al abrir el puerto en su
-[API de open()](https://pyserial.readthedocs.io/en/latest/pyserial_api.html#serial.Serial.open).
+Press Enter to see the prompt. Ctrl-] is sent to dtach; Ctrl-X closes the
+console on the PC. It does not log in automatically or record passwords.
+On another machine use Python with pySerial 3.x and the corresponding port.
+The atomic opening is POSIX; the same behaviour is not promised on Windows
+or with another program that changes the reset lines. The implementation uses
+two internal pySerial hooks, covered by a local test: review them when updating it.
+pySerial documents this risk of pulses when opening the port in its
+[open() API](https://pyserial.readthedocs.io/en/latest/pyserial_api.html#serial.Serial.open).
 
-## Construcción y pruebas
+## Build and tests
 
-dtach: commit `b027c27b2439081064d07a86883c8e0b20a183c9` de
-<https://github.com/crigler/dtach>. Guardar el archivo codeload de ese commit
-como `out/programs/dtach-b027c27.tar.gz`; `build-dtach.sh` valida SHA256.
-Usa la implementación portable de PTY y libfork; no reemplaza libc.
+dtach: commit `b027c27b2439081064d07a86883c8e0b20a183c9` of
+<https://github.com/crigler/dtach>. Save the codeload archive of that commit
+as `out/programs/dtach-b027c27.tar.gz`; `build-dtach.sh` validates its SHA256.
+It uses the portable PTY implementation and libfork; it does not replace libc.
 
 ```sh
 bash experiments/mmu-poc/programs/build-netcat.sh
@@ -139,76 +139,76 @@ python3 experiments/mmu-poc/programs/image-profiles.py build --profile all \
 python3 experiments/mmu-poc/programs/test-home-users.py
 ```
 
-Los perfiles experimentales incorporan dtach. El defconfig normal incorpora
-la migración web y usuarios; construir ese defconfig solo no incorpora todavía
-el port experimental de dtach/libfork. No confundir ambos pipelines.
+The experimental profiles include dtach. The normal defconfig includes
+the migration of web and users; building that defconfig alone does not yet include
+the experimental port of dtach/libfork. Do not confuse the two pipelines.
 
-`test-home-users-board.py PORT` es una prueba física explícita: crea y elimina
-usuarios `hwchecka/b`, verifica contraseñas sin registrarlas, prueba HTTP local,
-dos sesiones y cierre/reapertura del COM. Rechaza usuarios preexistentes.
-No ejecutarla simultáneamente con screen u otra consola. No flashea.
+`test-home-users-board.py PORT` is an explicit physical test: it creates and removes
+the users `hwchecka/b`, verifies passwords without recording them, tests local HTTP,
+two sessions and closing/reopening COM. It rejects users that already exist.
+Do not run it at the same time as screen or another console. It does not flash.
 
-El flash se limita a rootfs en `0x540000`; `/etc` y `/home` se conservan.
-El manifiesto JSON junto a la imagen contiene tamaño, espacio libre y SHA256.
+Flashing is limited to the rootfs at `0x540000`; `/etc` and `/home` are kept.
+The JSON manifest next to the image holds size, free space and SHA256.
 
-## Estado físico verificado el 2026-09-05
+## Physical state verified on 2026-09-05
 
-Flasheada `rootfs-home-users-ready.cramfs`: 7.811.072 bytes, 53.248 libres
+`rootfs-home-users-ready.cramfs` flashed: 7,811,072 bytes, 53,248 free
 (52 KiB), SHA256
 `e20728040823087bc694818dc2e82e633af4cb785324c297dcd928e576fd5b0e`.
-Esptool verificó el hash escrito. No se reparticionó ni se flashearon /etc,
-/home o el kernel. No hay sudo ni doas en la imagen.
+Esptool verified the written hash. Nothing was repartitioned, and /etc,
+/home and the kernel were not flashed. There is no sudo or doas in the image.
 
-Comprobado en la placa:
+Checked on the board:
 
-- README correcto, ausencia de /www y contenido web original intacto.
-- Dos usuarios temporales con UID y home propios, modo 0700; acceso denegado
-  a shadow, README de root y home ajena; escritura en la home propia.
-- Alta/baja de membresía de grupos; su desde un usuario no privilegiado
-  acepta la contraseña correcta y rechaza una incorrecta.
-- HTML por HTTP idéntico al archivo local; CGI devuelve JSON; www-data
-  puede leer la web pero no escribirla ni leer shadow. HTTP quedó apagado,
-  como estaba antes de las pruebas.
-- Un trabajo dtach de usuario común finaliza y escribe en su propia home.
-- Dos sesiones Dash simultáneas se crean, adjuntan y separan con Ctrl-].
-- Una sesión Bash se creó, adjuntó y ejecutó builtins en una prueba anterior.
-  Dos Bash adicionales agotaron la RAM al adjuntar el segundo cliente.
+- Correct README, no /www and the original web content intact.
+- Two temporary users with their own UID and home, mode 0700; access denied
+  to shadow, root's README and the other's home; writing in their own home.
+- Adding/removing group membership; su from an unprivileged user
+  accepts the correct password and rejects a wrong one.
+- HTML over HTTP identical to the local file; CGI returns JSON; www-data
+  can read the web but neither write it nor read shadow. HTTP was left off,
+  as it was before the tests.
+- A dtach job of an ordinary user finishes and writes to its own home.
+- Two simultaneous Dash sessions are created, attached and detached with Ctrl-].
+- A Bash session was created, attached and ran builtins in an earlier test.
+  Two additional Bash exhausted the RAM when attaching the second client.
 
-La prueba inicial confirmó un reset: cambió el boot_id al reabrir COM.
-Se corrigió el ayudante del PC para aplicar DTR/RTS con un único TIOCMSET
-y desactivar HUPCL. Con esa apertura, la suite completa terminó correctamente:
-mismo boot_id, dos sesiones con variables independientes conservadas tras
-reconectar, salida limpia de ambas, y sesión Bash adicional con id correcto.
-El error de sintaxis `&;` estaba en el test y también se corrigió.
+The initial test confirmed a reset: the boot_id changed when COM was reopened.
+The helper on the PC was fixed to apply DTR/RTS with a single TIOCMSET
+and to disable HUPCL. With that opening the complete suite finished correctly:
+same boot_id, two sessions with independent variables kept after
+reconnecting, clean exit of both, and an additional Bash session with the correct id.
+The syntax error `&;` was in the test and was fixed too.
 
-Una prueba adicional cerró y reabrió COM tres veces, comprobando en cada
-paso el boot_id y el PID vivo de un trabajo nohup. El trabajo esperaba una
-señal por archivo: solo se permitió terminar después de las tres reconexiones.
-Así se comprueba que no había terminado antes de cerrar el puerto.
+An additional test closed and reopened COM three times, checking at each
+step the boot_id and the live PID of a nohup job. The job waited for a
+signal through a file: it was allowed to end only after the three reconnections.
+This checks that it had not ended before the port was closed.
 
-Regresiones físicas de la imagen instalada: process-test 10/10, recuperación
-del respaldo del padre 0 → 124 → 0 KiB, Bash, Dash, MicroPython con forks e IPC,
-GNU Make -j2, socat/nc por TCP/UDP/socket Unix, hush login y mmu-run A/B/A/B
-(103/1006/106/1012) y Fibonacci(20)=6765: aprobados. Los scripts de Make/red/login
-se ejecutan con Dash, como indican sus shebangs; BusyBox sh no admite todas
-las opciones que usan esos tests.
+Physical regressions of the installed image: process-test 10/10, recovery
+of the parent's backing 0 → 124 → 0 KiB, Bash, Dash, MicroPython with forks and IPC,
+GNU Make -j2, socat/nc over TCP/UDP/Unix socket, hush login and mmu-run A/B/A/B
+(103/1006/106/1012) and Fibonacci(20)=6765: passed. The scripts for Make/network/login
+run with Dash, as their shebangs say; BusyBox sh does not support all
+the options those tests use.
 
-Jobq aprobó concurrencia limitada a dos, rechazo por presupuesto de memoria,
-exec fallido y timeout. El modo `--terminal` se probó físicamente: crear una
-sesión, guardar una variable, Ctrl-], Ctrl-X, abrir otra consola y volver a
-adjuntar; la variable se conservó. `exit` terminó la sesión y se liberó COM.
+Jobq passed concurrency limited to two, rejection by memory budget,
+failed exec and timeout. The `--terminal` mode was tested physically: create a
+session, store a variable, Ctrl-], Ctrl-X, open another console and attach
+again; the variable was kept. `exit` ended the session and COM was released.
 
-Finalmente se ejecutó `sync; reboot` intencionalmente: siete archivos persistentes
-(Sudoku, README, HTML, CGI, passwd, shadow e inetd.conf) conservaron sus hashes.
-La home de root siguió en 0700, BusyBox en 4755, HTTP apagado, taint 0 y
-process-test volvió a aprobar 10/10 después del arranque. Las sesiones de
-prueba se terminaron; ningún programa se configura para arrancar oculto.
+Finally `sync; reboot` was run on purpose: seven persistent files
+(Sudoku, README, HTML, CGI, passwd, shadow and inetd.conf) kept their hashes.
+Root's home stayed at 0700, BusyBox at 4755, HTTP off, taint 0 and
+process-test passed 10/10 again after the boot. The test sessions
+were ended; no program is configured to start hidden.
 
-Última lectura: no quedan usuarios hwchecka/b ni sesiones de prueba,
-`tainted=0`. `/home/root/sudoku.py` conserva SHA256
+Last reading: no users hwchecka/b or test sessions are left,
+`tainted=0`. `/home/root/sudoku.py` keeps SHA256
 `7864439fb085fae1e2c09e38b9f666b2672b56f795947659cdfc6a0113c9173f`.
-Registros finales en `out/programs/home-users-atomic-com.log`,
-`com-reconnect-three.log`, `home-users-regressions.log` y
-`home-reboot-final.log`, junto con `flash-home-users-ready.log`.
-Los registros anteriores conservan los fallos
-de desarrollo, no deben confundirse con la validación final.
+Final logs in `out/programs/home-users-atomic-com.log`,
+`com-reconnect-three.log`, `home-users-regressions.log` and
+`home-reboot-final.log`, together with `flash-home-users-ready.log`.
+The earlier logs keep the failures
+of the development and must not be confused with the final validation.

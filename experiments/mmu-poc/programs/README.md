@@ -1,89 +1,89 @@
-# Programas nativos: resultados del 2026-09-05
+# Native programs: results of 2026-09-05
 
-Para construir el sistema completo desde fuentes limpias, ver
-[la ejecución integrada](../../../build/README.md). Los comandos y hashes
-de este documento describen las construcciones incrementales anteriores.
+To build the complete system from clean sources, see
+[the integrated run](../../../build/README.md). The commands and hashes
+of this document describe the earlier incremental builds.
 
-Actualización posterior: [userspace, memoria y perfiles](USERSPACE-UPGRADE.md).
-Web editable, usuarios y sesiones: [uso y verificación](HOME-USERS.md).
-Ese documento describe el kernel nuevo, Bash solo para el usuario y la imagen
-actual. Los resultados y hashes siguientes se conservan como historial.
+Later update: [userspace, memory and profiles](USERSPACE-UPGRADE.md).
+Editable web, users and sessions: [use and verification](HOME-USERS.md).
+That document describes the new kernel, Bash only for the user and the current
+image. The results and hashes below are kept as history.
 
-Tareas programadas: [cron](CRON.md), con la imagen y pruebas más recientes.
+Scheduled tasks: [cron](CRON.md), with the most recent image and tests.
 
-Trabajo local en `mmu-poc`, sin push. Kernel físico `6.11.0-forkbank #7`.
-Estos programas usan Linux FDPIC y el backend de fork del kernel, no el
-intérprete de ELF freestanding de `mmu-run`.
+Local work on `mmu-poc`, no push. Physical kernel `6.11.0-forkbank #7`.
+These programs use Linux FDPIC and the kernel's fork backend, not the
+freestanding ELF loader of `mmu-run`.
 
-## Selección actual
+## Current selection
 
-- `/usr/bin/dash` 0.5.12 y `/usr/bin/make` 4.4.1, sin sufijos experimentales.
-  `/bin/sh` sigue siendo BusyBox. Las suites usan los nombres reales.
-- Bash 5.2.37, socat 1.8.1.3 y nc/netcat de BusyBox están integrados en
-  `rootfs-shell-tools.cramfs`. Ver [construcción y pruebas](SHELL-TOOLS.md).
-  Bash funciona como `/bin/bash`; reemplazar globalmente `/bin/sh` produjo
-  presión de RAM y un fallo en DHCP, por lo que se conserva BusyBox para sh.
-- `/usr/bin/micropython`: port Unix de MicroPython 1.26.0, 128 KiB de GC
-  divididos en cuatro heaps, setjmp de libc para la ABI FDPIC.
-  No es CPython ni se instala con el nombre `python`.
-- CPython 3.12.5: compilado y medido, pero **descartado por el usuario**.
-  Nunca fue flasheado. No continuar ni incluirlo en las imágenes normales.
-- Neovim 0.11.4: **experimento detenido por decisión del usuario**.
-  No incluirlo en la imagen normal. Se compiló el código real del editor
-  con PUC Lua 5.1, sin JIT y sin el runtime completo; el ejecutable tenía
-  5.18 MiB de código/constantes y unos 293 KiB de datos/BSS. La imagen
-  temporal requirió omitir servicios. No llegó a funcionar en la placa:
-  `nvim --version` y ejecución headless abortaron con SIGABRT.
+- `/usr/bin/dash` 0.5.12 and `/usr/bin/make` 4.4.1, without experimental suffixes.
+  `/bin/sh` is still BusyBox. The suites use the real names.
+- Bash 5.2.37, socat 1.8.1.3 and BusyBox's nc/netcat are integrated in
+  `rootfs-shell-tools.cramfs`. See [build and tests](SHELL-TOOLS.md).
+  Bash works as `/bin/bash`; replacing `/bin/sh` globally caused
+  RAM pressure and a failure in DHCP, so BusyBox is kept for sh.
+- `/usr/bin/micropython`: Unix port of MicroPython 1.26.0, 128 KiB of GC
+  split into four heaps, libc setjmp for the FDPIC ABI.
+  It is not CPython and is not installed under the name `python`.
+- CPython 3.12.5: compiled and measured, but **discarded by the user**.
+  It was never flashed. Do not continue it or include it in the normal images.
+- Neovim 0.11.4: **experiment stopped by decision of the user**.
+  Do not include it in the normal image. The real code of the editor was compiled
+  with PUC Lua 5.1, without JIT and without the complete runtime; the executable had
+  5.18 MiB of code/constants and about 293 KiB of data/BSS. The temporary
+  image required leaving out services. It never worked on the board:
+  `nvim --version` and headless execution aborted with SIGABRT.
 
-## MicroPython: pruebas físicas
+## MicroPython: physical tests
 
-`out/programs/board-programs.log` registra:
+`out/programs/board-programs.log` records:
 
-- Enteros grandes, double, struct; JSON, regex y SHA256.
-- Escritura/lectura en `/tmp`, import de un módulo `.py` desde ese directorio.
-- Excepciones, generadores y 100 ciclos de asignación/recolección.
-- UDP por loopback. El port Unix espera sockaddr binario obtenido con
-  `getaddrinfo`, no una tupla estilo CPython. El test inicial se corrigió.
-- Cinco forks por suite: heap Python independiente, pipes, waitpid y exit 7.
-- Lanzamiento de Dash con pipeline mediante `os.system`.
-- Primera suite completa: 1.56 s; tres repeticiones adicionales completas.
-- Kernel informó 307200 bytes privados por fork de MicroPython.
-- Dash: suite completa en 2.04 s; Make `-j2`: 2.70 s.
-- Tests estático y dinámico de fork: 5/5 cada uno; corregido `execlp` para
-  que el autotest también funcione cuando se invoca por PATH.
-- `tainted=0`; tras repeticiones, RAM libre 1812 KiB, disponible 1668 KiB.
+- Big integers, double, struct; JSON, regex and SHA256.
+- Writing/reading in `/tmp`, import of a `.py` module from that directory.
+- Exceptions, generators and 100 allocation/collection cycles.
+- UDP over loopback. The Unix port expects a binary sockaddr obtained with
+  `getaddrinfo`, not a CPython-style tuple. The initial test was fixed.
+- Five forks per suite: independent Python heap, pipes, waitpid and exit 7.
+- Launching Dash with a pipeline through `os.system`.
+- First complete suite: 1.56 s; three additional complete repetitions.
+- The kernel reported 307200 private bytes per MicroPython fork.
+- Dash: complete suite in 2.04 s; Make `-j2`: 2.70 s.
+- Static and dynamic fork tests: 5/5 each; `execlp` fixed so
+  that the self-test also works when invoked through PATH.
+- `tainted=0`; after repetitions, 1812 KiB of RAM free, 1668 KiB available.
 
-La extensión `posix` es propia: fork, waitpid, pipe, read/write, close,
-_exit. `read` tiene un límite explícito de 4096 bytes por llamada.
-No se promete compatibilidad general de módulos CPython, pip, SSL o threads.
+The `posix` extension is our own: fork, waitpid, pipe, read/write, close,
+_exit. `read` has an explicit limit of 4096 bytes per call.
+General compatibility with CPython modules, pip, SSL or threads is not promised.
 
-## Resultado reutilizable del intento con Neovim
+## Reusable result of the Neovim attempt
 
-La uClibc NOMMU devuelve EPERM al registrar atfork. Libuv exige esa
-operación. `fork-compat.c` ahora mantiene hasta 32 registros y ejecuta:
+The NOMMU uClibc returns EPERM when registering atfork. Libuv demands that
+operation. `fork-compat.c` now keeps up to 32 registrations and runs:
 
-1. prepare en orden inverso;
-2. clone real sin CLONE_VM;
-3. parent o child en orden de registro; también parent si clone falla.
+1. prepare in reverse order;
+2. a real clone without CLONE_VM;
+3. parent or child in registration order; also parent if clone fails.
 
-Se probaron orden, independencia y límite del registro en host y en ESP32
-(`board-neovim-atfork.log`). Se probó además clone fallido y preservación
-de errno mediante un wrapper de syscall en host. **Esto no fue suficiente
-para arrancar Neovim**: el aborto persistió y no se terminó de diagnosticar.
+Order, independence and the registration limit were tested on the host and on the ESP32
+(`board-neovim-atfork.log`). A failed clone and preservation
+of errno were also tested through a syscall wrapper on the host. **This was not enough
+to start Neovim**: the abort persisted and its diagnosis was not finished.
 
-No habilita fork multihilo: el kernel sigue rechazándolo. Tampoco ofrece
-reparación general de locks heredados ni descarga de DSOs con callbacks.
+It does not enable multithreaded fork: the kernel still rejects it. Nor does it offer
+general repair of inherited locks or unloading of DSOs with callbacks.
 
-Se compilaron libuv 1.50.0, Lua 5.1.5, Luv 1.50.0-1, LPeg 1.1.0,
-Tree-sitter 0.25.6, Unibilium 2.1.2, utf8proc 2.10.0 y libiconv 1.17.
-Se preparó getifaddrs y libutil desde uClibc 1.0.48 por separado,
-sin sustituir la libc del sistema. **Estas dependencias no están validadas
-completamente en hardware.** `uv-test.c` está compilado, no ejecutado.
+libuv 1.50.0, Lua 5.1.5, Luv 1.50.0-1, LPeg 1.1.0,
+Tree-sitter 0.25.6, Unibilium 2.1.2, utf8proc 2.10.0 and libiconv 1.17 were compiled.
+getifaddrs and libutil were prepared from uClibc 1.0.48 separately,
+without replacing the system's libc. **These dependencies are not completely
+validated on hardware.** `uv-test.c` is compiled, not run.
 
-Se conservan scripts, parches, fuentes e imágenes experimentales para
-reproducir el trabajo; no se borraron las imágenes estables del repositorio.
+Scripts, patches, sources and experimental images are kept to
+reproduce the work; the repository's stable images were not deleted.
 
-## Construcción de la imagen seleccionada
+## Building the selected image
 
 ```sh
 bash experiments/mmu-poc/fork/build-test.sh
@@ -92,110 +92,110 @@ bash experiments/mmu-poc/programs/build-micropython.sh
 bash experiments/mmu-poc/programs/make-image.sh
 ```
 
-Requiere los binarios `out/real-bins/dash` y `make` de `fork/real/build.sh`.
-Produce `out/programs/rootfs-programs.cramfs`; comprueba tamaño y cramfs.
-Los scripts de construcción no flashean. Neovim/CPython quedan excluidos.
+It needs the binaries `out/real-bins/dash` and `make` from `fork/real/build.sh`.
+It produces `out/programs/rootfs-programs.cramfs`; it checks size and cramfs.
+The build scripts do not flash. Neovim/CPython stay excluded.
 
-## Qué programa copia memoria al lanzar otro
+## Which program copies memory when launching another
 
-En NOMMU `fork()` lo implementa el backend de bancos del kernel: copia la
-memoria privada del proceso. `vfork()` no copia nada — comparte la memoria y
-suspende al padre hasta el `exec`. Un programa que solo lanza a otro y hace
-`exec` enseguida no necesita esa copia, y cada uno que se pasa a `vfork` baja
-el pico de RAM de la imagen entera.
+On NOMMU `fork()` is implemented by the kernel's bank backend: it copies the
+private memory of the process. `vfork()` copies nothing — it shares the memory and
+suspends the parent until the `exec`. A program that only launches another and calls
+`exec` right away does not need that copy, and each one moved to `vfork` lowers
+the RAM peak of the whole image.
 
-| programa | lanza con | por qué |
+| program | launches with | why |
 |---|---|---|
-| BusyBox, wpa_supplicant, udhcpc, crond | `vfork` | ya lo hacían en NOMMU |
-| make | `vfork` | solo lanza recetas; ver [fork/real](../fork/real/README.md) |
-| jobq | `posix_spawn`, que aquí cae en `vfork` | lanza y hace `exec`, sin nada en medio |
-| dtach, el shell de la sesión | `vfork` | `dtach-vfork.patch` |
-| dtach, el maestro que se demoniza | `fork` | ese hijo nunca hace `exec` |
-| dash, bash | `vfork` en comandos externos simples, `fork` en el resto | tuberías, `$(...)`, subshells y `&` necesitan memoria separada |
-| socat | `fork` | ver abajo |
-| programbench, process-test | `fork` | son las herramientas que lo miden |
+| BusyBox, wpa_supplicant, udhcpc, crond | `vfork` | they already did on NOMMU |
+| make | `vfork` | only launches recipes; see [fork/real](../fork/real/README.md) |
+| jobq | `posix_spawn`, which falls back to `vfork` here | launches and calls `exec`, with nothing in between |
+| dtach, the shell of the session | `vfork` | `dtach-vfork.patch` |
+| dtach, the master that daemonizes | `fork` | that child never calls `exec` |
+| dash, bash | `vfork` for simple external commands, `fork` for the rest | pipelines, `$(...)`, subshells and `&` need separate memory |
+| socat | `fork` | see below |
+| programbench, process-test | `fork` | they are the tools that measure it |
 
-`posix_spawn` en esta libc solo llega a `vfork` si no se le pasan
-`file_actions`: en cuanto recibe alguna intenta `fork()` y devuelve `ENOSYS`,
-porque en NOMMU no hay ninguno (`librt/spawn.c:123`). Los atributos sí sirven,
-con `POSIX_SPAWN_USEVFORK` para que pedir grupo de proceso o manejadores por
-defecto no descarte el camino de `vfork`. El `execvp()` de esta uClibc está
-escrito para ese caso: en NOMMU reserva con `mmap` cacheado en vez de `malloc`,
-justamente para no dejar basura en el padre suspendido (`libc/unistd/exec.c`).
+`posix_spawn` in this libc only reaches `vfork` if it gets no
+`file_actions`: as soon as it receives any it tries `fork()` and returns `ENOSYS`,
+because there is none on NOMMU (`librt/spawn.c:123`). Attributes do work,
+with `POSIX_SPAWN_USEVFORK` so that asking for a process group or default
+handlers does not rule out the `vfork` path. The `execvp()` of this uClibc is
+written for that case: on NOMMU it allocates with a cached `mmap` instead of `malloc`,
+precisely to leave no garbage in the suspended parent (`libc/unistd/exec.c`).
 
-### socat se queda en fork
+### socat stays on fork
 
-Socat tiene un solo `xio_fork()` y doce sitios que lo llaman. Once son el modo
-de un proceso por conexión (`xio-listen.c`, `xio-socket.c` ×2, `xio-udp.c`,
+Socat has a single `xio_fork()` and twelve places that call it. Eleven are the mode
+of one process per connection (`xio-listen.c`, `xio-socket.c` ×2, `xio-udp.c`,
 `xio-socks.c`, `xio-socks5.c`, `xio-proxy.c`, `xio-unix.c`, `xio-ipapp.c`,
-`xio-openssl.c`, `xio-posixmq.c`): el hijo se queda corriendo el bucle de
-transferencia y **nunca hace `exec`**. Ahí `vfork` es imposible por definición.
-El doceavo, `xio-progcall.c:412`, es `EXEC:`/`SYSTEM:` y sí termina en `exec`,
-pero `xio_fork()` devuelve 0 al que lo llamó — cosa que un hijo de `vfork` no
-puede hacer, porque corre sobre la pila del padre — y antes escribe estado
-global (`num_child`, `diedunknown[]`, `xiodroplocks()`, `diag_fork()`,
-`xiosetenvulong("PID")`) que bajo `vfork` caería en la memoria del padre
-suspendido. Convertirlo es reescribir `xio_fork` y sus doce llamadas: un socat
-propio, no un parche. Se queda como está.
+`xio-openssl.c`, `xio-posixmq.c`): the child keeps running the transfer
+loop and **never calls `exec`**. There `vfork` is impossible by definition.
+The twelfth, `xio-progcall.c:412`, is `EXEC:`/`SYSTEM:` and does end in `exec`,
+but `xio_fork()` returns 0 to its caller — something a `vfork` child cannot
+do, because it runs on the parent's stack — and before that it writes global
+state (`num_child`, `diedunknown[]`, `xiodroplocks()`, `diag_fork()`,
+`xiosetenvulong("PID")`) which under `vfork` would land in the memory of the suspended
+parent. Converting it means rewriting `xio_fork` and its twelve calls: a socat of
+our own, not a patch. It stays as it is.
 
-## Reducción de metadatos ELF
+## Reducing ELF metadata
 
-`make-image.sh` ahora aplica `strip-rootfs.py` a una copia de los archivos,
-antes de generar cramfs. Usa el strip de Xtensa con `--strip-unneeded` y
-elimina `.xt.prop` / `.xt.lit` no asignadas en memoria. No son las secciones
-de código ni los literales usados durante la ejecución. Se conservan las
-secciones asignadas, símbolos dinámicos, relocaciones y fixups FDPIC.
-La comprobación compara byte a byte las secciones asignadas y los program
-headers, incluyendo offsets XIP, permisos y tamaño de stack. Si cambiaran,
-el archivo original se conserva: ocurre con `fib.elf` y `timeout.elf`, donde
-strip intentaría eliminar un segmento PT_LOAD vacío.
+`make-image.sh` now applies `strip-rootfs.py` to a copy of the files,
+before generating the cramfs. It uses Xtensa's strip with `--strip-unneeded` and
+removes `.xt.prop` / `.xt.lit` not allocated in memory. These are not the code
+sections or the literals used during execution. The allocated
+sections, dynamic symbols, relocations and FDPIC fixups are kept.
+The check compares the allocated sections and the program
+headers byte by byte, including XIP offsets, permissions and stack size. If they changed,
+the original file is kept: that happens with `fib.elf` and `timeout.elf`, where
+strip would try to remove an empty PT_LOAD segment.
 
-Para reducir una imagen existente sin reconstruir ni sobrescribirla:
+To reduce an existing image without rebuilding or overwriting it:
 
 ```sh
 bash experiments/mmu-poc/programs/compact-image.sh
 ```
 
-Resultado: `out/programs/rootfs-programs-stripped.cramfs`, **6836224 bytes**,
-frente a 7819264 originales. Se recuperan **983040 bytes (960 KiB)** y quedan
-**1028096 bytes (1004 KiB)** libres en la partición de 0x780000 bytes.
+Result: `out/programs/rootfs-programs-stripped.cramfs`, **6836224 bytes**,
+against 7819264 originally. **983040 bytes (960 KiB)** are recovered, leaving
+**1028096 bytes (1004 KiB)** free in the partition of 0x780000 bytes.
 SHA256: `adbae72646ce9048999bd2e9f26a8ab50d72e13f510b7a23459ebb28667acde6`.
-La reconstrucción completa con `make-image.sh` produjo exactamente ese hash.
+The complete rebuild with `make-image.sh` produced exactly that hash.
 
-Verificación local: mismos 657 paths, modos y destinos de enlaces; 143 ELF
-cambiaron, manteniendo su información de ejecución, y todos los archivos
-no ELF permanecieron idénticos. Una segunda pasada eliminó 0 bytes.
-Se conservan la imagen anterior y los binarios de construcción para debug;
-solo la copia instalada pierde metadatos de análisis/depuración.
+Local verification: the same 657 paths, modes and link targets; 143 ELFs
+changed, keeping their execution information, and all the files that are
+not ELF stayed identical. A second pass removed 0 bytes.
+The previous image and the build binaries are kept for debugging;
+only the installed copy loses analysis/debug metadata.
 
-**Verificada en placa:** flasheada por COM a 0x540000 con comprobación de
-hash (`out/programs/flash-stripped.log`). Kernel y particiones de datos
-sin cambios. En `board-stripped.log` pasan atfork, ambas suites de fork
-(5/5 cada una), Dash, GNU Make -j2 y MicroPython completa. También pasan
-MMU A/B/A/B y Fibonacci(20)=6765; Wi-Fi scan devuelve 5 redes. Después de
-las pruebas: tainted=0, sin WARNING/BUG/OOM/panic en dmesg, RAM libre
-1724 KiB y disponible 1568 KiB. Esto libera flash, no 960 KiB de RAM.
-La imagen todavía no incorpora Bash, socat ni nc; `/bin/sh` no cambió.
+**Verified on the board:** flashed over COM at 0x540000 with a hash
+check (`out/programs/flash-stripped.log`). Kernel and data partitions
+unchanged. In `board-stripped.log` atfork, both fork suites
+(5/5 each), Dash, GNU Make -j2 and complete MicroPython pass. MMU A/B/A/B
+and Fibonacci(20)=6765 pass as well; a Wi-Fi scan returns 5 networks. After
+the tests: tainted=0, no WARNING/BUG/OOM/panic in dmesg, 1724 KiB of RAM
+free and 1568 KiB available. This frees flash, not 960 KiB of RAM.
+The image does not yet include Bash, socat or nc; `/bin/sh` did not change.
 
-## Restauración después de detener Neovim
+## Restoring after stopping Neovim
 
-Se flasheó y verificó `rootfs-programs.cramfs`, 7819264 bytes (44 KiB libres),
+`rootfs-programs.cramfs` was flashed and verified, 7819264 bytes (44 KiB free),
 SHA256 `36bc317616e4876ed5143dd524bcfe4b4783e959191a67c5ad992df91da4978b`.
-Kernel y particiones de datos no se sustituyeron. Registro de flash:
+Kernel and data partitions were not replaced. Flash log:
 `out/programs/flash-restore-programs.log`.
 
-`board-restored.log` registra atfork, MicroPython, Dash, Make y ambos
-tests de fork completos. También pasó el runtime MMU A/B/A/B y el escaneo
-Wi-Fi devolvió 6 BSS. Los hashes de MicroPython/libfork/atfork-test se
-verificaron en la placa.
+`board-restored.log` records atfork, MicroPython, Dash, Make and both
+fork tests complete. The MMU runtime A/B/A/B passed as well and the Wi-Fi
+scan returned 6 BSS. The hashes of MicroPython/libfork/atfork-test were
+verified on the board.
 
-**Incidencia adicional pendiente:** ejecutar `$(cat /proc/sys/kernel/tainted)`
-en la shell interactiva de login BusyBox generó una cadena de procesos `sh`
-y dos eventos OOM (sh e id); el comando terminó y los procesos temporales
-desaparecieron. El log no debe describirse como libre de OOM. El código de
-hush NOMMU conserva argv[0] para reejecutarse, que en esa sesión es `-sh`,
-y vuelve a procesar `/etc/profile`: es la explicación probable de la
-recursión, pendiente de una corrección y una prueba aislada. No se cambió
-`/bin/sh`. Las sustituciones equivalentes dentro de Dash pasan su suite.
-Se reinició después para dejar un arranque limpio; comprobaciones finales
-en `board-final.log`.
+**Additional open incident:** running `$(cat /proc/sys/kernel/tainted)`
+in BusyBox's interactive login shell created a chain of `sh` processes
+and two OOM events (sh and id); the command finished and the temporary processes
+disappeared. The log must not be described as free of OOM. The code of
+NOMMU hush keeps argv[0] to re-execute itself, which in that session is `-sh`,
+and processes `/etc/profile` again: that is the probable explanation of the
+recursion, pending a fix and an isolated test. `/bin/sh` was not
+changed. The equivalent substitutions inside Dash pass their suite.
+It was rebooted afterwards to leave a clean boot; final checks
+in `board-final.log`.

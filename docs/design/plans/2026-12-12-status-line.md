@@ -1,7 +1,7 @@
 # Status line: implementation plan
 
 **Goal:** time, WiFi and battery in a fixed line at the top of the display.
-**Spec:** `docs/superpowers/specs/2026-12-12-status-line-design.md`
+**Spec:** `docs/design/specs/2026-12-12-status-line-design.md`
 **Execution:** in one session, one commit after the test on the device.
 
 ## Interface

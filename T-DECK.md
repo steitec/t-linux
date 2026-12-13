@@ -150,5 +150,5 @@ read the display.
 - **The menu does not open:** log in on the display first. A login over SSH
   does not count.
 - **No beep:** `beep volume` may say `off`.
-- Everything that is not about the T-Deck: [README.md](README.md) and
-  [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+- Everything that is not about the T-Deck: [LINUX-ON-ESP32-S3.md](LINUX-ON-ESP32-S3.md)
+  and [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

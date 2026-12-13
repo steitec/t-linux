@@ -1,5 +1,5 @@
 {
-  "label": "firmware con invalidacion de cache tras write/erase; medidor sin reset a mitad de escritura; imagen 27027d4",
+  "label": "firmware with cache invalidation after write/erase; meter without reset in the middle of a write; image 27027d4",
   "identity": {},
   "artifacts": "/home/paulneja/Arduino/prueba/Linux-on-esp32-S3-Preview/build-output/reproduce.pBg9Bz/artifacts",
   "rounds": [

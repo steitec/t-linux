@@ -1,96 +1,96 @@
-# Runtime multipágina y MicroPython — 2026-09-05
+# Multi-page runtime and MicroPython — 2026-09-05
 
-ESP32-S3 rev. 0.2 N16R8, Linux nativo 6.11 NOMMU, conexión COM a 115200.
-Trabajo en `mmu-poc`, sin commits ni pushes en esta fase. Kernel y firmware
-originales; rootfs experimental actualizado. `images/` no cambió.
+ESP32-S3 rev. 0.2 N16R8, native Linux 6.11 NOMMU, COM connection at 115200.
+Work on `mmu-poc`, without commits or pushes in this phase. Original kernel and
+firmware; experimental rootfs updated. `images/` did not change.
 
-## Resultado final en la placa
+## Final result on the board
 
-Registro local completo: `out/runtime-python-board.log`.
-Una sola sesión serie y un solo arranque durante esta tanda (uptime 18–310 s).
+Complete local log: `out/runtime-python-board.log`.
+A single serial session and a single boot during this run (uptime 18–310 s).
 
-- **11/11 pruebas multipágina**: `pages.elf` cruza el límite de 64 KiB de código
-  y usa 160 KiB de BSS. Comprueba el cero inicial, escribe/lee todo el buffer
-  y llama a una función situada en otra página de instrucciones.
-  Resultado correcto: **20890617**, máscara `0x703`, 5 páginas propias.
-- **11/11 autotests de MicroPython**: Fibonacci(20/47), enteros grandes,
-  listas/diccionarios, clases, excepciones y estrés de GC con raíces retenidas.
-- `print(2 ** 100)` produjo **1267650600228229401496703205376**.
-- El intérprete usó 7 páginas simultáneas, máscara `0x13f`, entrada `0x43057018`.
-- `import mmu`: lectura de `/etc/hostname`, creación de un archivo de texto en
-  `/tmp/mmu-python-test.txt` y lectura/verificación de su contenido: correctas.
-- Intento de crear `/tmp/not-allowed.txt`: rechazado, OSError 1.
-- Intento de sobrescribir el archivo propio existente: rechazado, OSError 17;
-  contenido original comprobado después.
-- `ValueError`, `SyntaxError` y `MemoryError` deliberados: excepción impresa,
-  código 1 y ventana apagada. La petición de una lista de 4 MB fue rechazada
-  por el heap del intérprete, sin intervenir el OOM killer.
-- Bucle infinito en Python: timeout de 10 s, código 142, mapa apagado y
-  recuperación registrada de los **98304 bytes** del heap GC.
-- SIGTERM a Python: código 143, mismo cierre y recuperación de heap.
-- Durante esa ejecución, `info` mostró `BUSY mapped=7/12`; un segundo lanzador
-  fue rechazado por el bloqueo compartido. Al terminar: `OFF mapped=0/12`.
-- Utilidades: heap de 128 KiB, límite de asignaciones, reutilización y rechazo
-  de doble liberación aprobados; copia a `/tmp` comprobada byte a byte con `cmp`.
-- Fallo intencional de instrucciones con recursos abiertos: SIGILL, código 132,
-  mapa apagado, un archivo cerrado y 65536 bytes recuperados.
-- Regresión de A/B/A/B: 2/2 aprobadas en esta tanda; regresión del diagnóstico
-  original de datos: 65536 comparaciones aprobadas.
-- WiFi después de la tanda: **8 BSS** encontrados.
-- Estado final: 12 entradas inválidas y registro de pausa `0x600080bc = 0`.
+- **11/11 multi-page tests**: `pages.elf` crosses the 64 KiB code limit
+  and uses 160 KiB of BSS. It checks the initial zeros, writes/reads the whole buffer
+  and calls a function located in another instruction page.
+  Correct result: **20890617**, mask `0x703`, 5 private pages.
+- **11/11 MicroPython self-tests**: Fibonacci(20/47), big integers,
+  lists/dictionaries, classes, exceptions and GC stress with retained roots.
+- `print(2 ** 100)` produced **1267650600228229401496703205376**.
+- The interpreter used 7 pages at once, mask `0x13f`, entry `0x43057018`.
+- `import mmu`: reading `/etc/hostname`, creating a text file in
+  `/tmp/mmu-python-test.txt` and reading/verifying its content: correct.
+- Attempt to create `/tmp/not-allowed.txt`: rejected, OSError 1.
+- Attempt to overwrite its own existing file: rejected, OSError 17;
+  original content checked afterwards.
+- Deliberate `ValueError`, `SyntaxError` and `MemoryError`: exception printed,
+  code 1 and window off. The request for a 4 MB list was rejected
+  by the interpreter's heap, without the OOM killer stepping in.
+- Infinite loop in Python: 10 s timeout, code 142, map off and
+  recorded recovery of the **98304 bytes** of the GC heap.
+- SIGTERM to Python: code 143, the same shutdown and heap recovery.
+- During that execution `info` showed `BUSY mapped=7/12`; a second launcher
+  was rejected by the shared lock. At the end: `OFF mapped=0/12`.
+- Utilities: 128 KiB heap, allocation limit, reuse and rejection
+  of a double free passed; copy to `/tmp` checked byte by byte with `cmp`.
+- Intentional instruction fault with open resources: SIGILL, code 132,
+  map off, one file closed and 65536 bytes recovered.
+- A/B/A/B regression: 2/2 passed in this run; regression of the original
+  data diagnostic: 65536 comparisons passed.
+- WiFi after the run: **8 BSS** found.
+- Final state: 12 invalid entries and pause register `0x600080bc = 0`.
 
-37 ejecuciones del lanzador finalizaron dejando `MMU OFF` en el registro.
-Los errores de Python, el SIGILL y el timeout son pruebas intencionales, no
-fallos inesperados. No hubo `SESSION_ERROR`, fallo del asignador ni OOM kernel
-en esta tanda final.
+37 executions of the launcher ended leaving `MMU OFF` in the log.
+The Python errors, the SIGILL and the timeout are intentional tests, not
+unexpected failures. There was no `SESSION_ERROR`, allocator failure or kernel OOM
+in this final run.
 
-Memoria observada: libre 1860 KiB al inicio y 1324 KiB tras la tanda principal;
-buff/cache creció de 824 a 1356 KiB. No es una medida precisa del pico ni una
-prueba de ausencia de fugas a largo plazo.
+Observed memory: 1860 KiB free at the start and 1324 KiB after the main run;
+buff/cache grew from 824 to 1356 KiB. It is not a precise measurement of the peak nor
+proof that there are no long-term leaks.
 
-## Fallo intermedio corregido
+## Intermediate failure, fixed
 
-`out/multipage-board.log` conserva la primera versión de ocho páginas.
-Los servicios funcionaron, pero el programa grande falló **antes de activar el
-mapeo**: `posix_memalign(65536, 65536)` acabó provocando una petición de 200704
-bytes en uClibc/NOMMU y Linux no encontró un bloque de orden 6.
+`out/multipage-board.log` keeps the first eight-page version.
+The services worked, but the large program failed **before activating the
+mapping**: `posix_memalign(65536, 65536)` ended up causing a request of 200704
+bytes in uClibc/NOMMU, and Linux found no order 6 block.
 
-Se sustituyó por `mmap` anónimo de 64 KiB y validación de su alineación y mapa.
-También se eliminó la copia completa del ELF: ahora se validan cabeceras acotadas
-y se leen los segmentos directamente a cada página propia. Las 11 pruebas del
-programa grande y las 11 de Python posteriores verifican esta corrección.
-El fallo intermedio no se cuenta como éxito.
+It was replaced with an anonymous 64 KiB `mmap` and validation of its alignment and map.
+The complete copy of the ELF was also removed: bounded headers are now validated
+and the segments are read directly into each private page. The 11 tests of the
+large program and the 11 Python tests that followed verify this fix.
+The intermediate failure is not counted as a success.
 
-## Implementación y alcance
+## Implementation and scope
 
-Ventana de hasta 12 páginas: 512 KiB de instrucciones/literales y 256 KiB de
-datos/BSS. Solo se asignan las páginas usadas. Se ensayaron hasta 7 simultáneas;
-la capacidad máxima depende de la RAM disponible, no se garantiza toda en cada arranque.
+Window of up to 12 pages: 512 KiB of instructions/literals and 256 KiB of
+data/BSS. Only the pages in use are allocated. Up to 7 at once were tried;
+the maximum capacity depends on the available RAM, all of it is not guaranteed at every boot.
 
-SDK propio CALL0 no-FDPIC, puente a servicios CALL0/FDPIC del lanzador:
-consola, archivos regulares, reloj y heap acotado. Recursos pendientes se cierran
-al terminar o al recuperar señales. La creación se limita a nuevos `/tmp/mmu-*`.
-Se agregó pila Linux de 64 KiB mediante GNU_STACK; señales usan pila alterna.
+Own CALL0 non-FDPIC SDK, bridge to the launcher's CALL0/FDPIC services:
+console, regular files, clock and bounded heap. Pending resources are closed
+on exit or when recovering from signals. Creation is limited to new `/tmp/mmu-*`.
+A 64 KiB Linux stack was added through GNU_STACK; signals use an alternate stack.
 
-MicroPython oficial v1.26.0, commit
-`4ce2dd2cdab6e57f3982fc899f15a2103d71b0be`, sin modificar upstream.
-Port propio en `micropython/`; licencia instalada junto al programa.
-Scripts de hasta 16 KiB, heap GC 96 KiB, enteros grandes, sin float ni paquetes
-externos/pip/REPL. No es CPython. Ver [uso y límites](README.md).
+Official MicroPython v1.26.0, commit
+`4ce2dd2cdab6e57f3982fc899f15a2103d71b0be`, upstream not modified.
+Own port in `micropython/`; license installed next to the program.
+Scripts of up to 16 KiB, 96 KiB GC heap, big integers, no float or external
+packages/pip/REPL. It is not CPython. See [use and limits](README.md).
 
-Esto ejecuta un intérprete real por la ventana remapeada, pero **no es una MMU
-de procesos ni un cargador general de ELF Linux**. No agrega aislamiento, `fork`,
-swap, ni compatibilidad automática con Neovim. SIGKILL, corrupción o fallo de
-caché todavía pueden exigir reset. La escritura general JFFS2 sigue pendiente.
+This runs a real interpreter through the remapped window, but **it is not a
+process MMU nor a general loader for Linux ELFs**. It adds no isolation, `fork`,
+swap, or automatic compatibility with Neovim. SIGKILL, corruption or a cache
+fault can still demand a reset. General JFFS2 writing is still open.
 
-## Construcción y artefactos
+## Build and artifacts
 
-- GCC con avisos tratados como errores; ensambladores sin avisos de pila.
-- Validación ELF: **163 casos + 50000 mutaciones**, ASan/UBSan.
-- Pruebas de servicios: archivos, políticas de creación, heap y limpieza.
-- ELF de los 7 payloads validado, incluyendo MicroPython.
-- Cramfs validado y tamaño comprobado contra partición antes del flasheo.
-- Esptool verificó el hash escrito; solo se escribió rootfs en `0x540000`.
+- GCC with warnings treated as errors; assembler files without stack warnings.
+- ELF validation: **163 cases + 50000 mutations**, ASan/UBSan.
+- Service tests: files, creation policies, heap and cleanup.
+- ELF of the 7 payloads validated, including MicroPython.
+- Cramfs validated and size checked against the partition before flashing.
+- Esptool verified the written hash; only the rootfs was written at `0x540000`.
 
 ```text
 rootfs-probe.cramfs (7081984 bytes)
@@ -101,5 +101,5 @@ micropython.elf (384460 bytes)
 adba5b31cca53d698ce59d3955ec277e4179e4e1d76274e0957abe3428457d18
 ```
 
-Binarios y registros completos están en `out/`, ignorado por Git. El generador
-de imágenes incluye ahora los tests locales y no flashea ni publica por sí mismo.
+Binaries and complete logs are in `out/`, ignored by Git. The image
+generator now includes the local tests and does not flash or publish by itself.

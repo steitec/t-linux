@@ -1,4 +1,10 @@
+T-Linux, Linux for the LilyGO T-Deck
+Copyright (c) 2026 Ralf Steinert, for the changes since December 2026
+
+A modified version of
+
 Linux on ESP32-S3 (linux-on-esp32-s3)
+https://github.com/paulneja/Linux-on-esp32-S3
 Copyright (c) 2026 paulneja
 
 This project as a whole is licensed under the GNU General Public License

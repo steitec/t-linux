@@ -1,112 +1,112 @@
-# Fork experimental en Linux NOMMU del ESP32-S3
+# Experimental fork on the ESP32-S3's NOMMU Linux
 
-Para compilar la imagen completa, usar [la ejecución integrada](../../../build/README.md).
-Los resultados siguientes conservan el historial de desarrollo del backend.
+To build the complete image, use [the integrated run](../../../build/README.md).
+The results below keep the development history of the backend.
 
-Trabajo local en `mmu-poc`. Sin pushes. No modifica `images/` ni el árbol
-original de construcción. Requiere el kernel experimental; **no ejecutar
-`fork-test` ni utilizar esta biblioteca sobre el kernel NOMMU original**.
+Local work on `mmu-poc`. No pushes. It does not modify `images/` or the original
+build tree. It needs the experimental kernel; **do not run
+`fork-test` or use this library on the original NOMMU kernel**.
 
-Pruebas posteriores con programas reales: [Dash y GNU Make](real/README.md).
-Ambos están instalados y sus baterías completaron en la placa. Esa prueba
-detectó demoras de planificación; el ajuste de kernel #7 ya está flasheado
-y validado con planificación normal. Los tiempos y regresiones están en
-ese registro; no requiere prioridad de tiempo real.
+Later tests with real programs: [Dash and GNU Make](real/README.md).
+Both are installed and their batteries completed on the board. That test
+found scheduling delays; the adjustment in kernel #7 is already flashed
+and validated with normal scheduling. The times and regressions are in
+that record; it does not need real-time priority.
 
-## Qué implementa
+## What it implements
 
-`clone(SIGCHLD, 0, ...)`, sin `CLONE_VM` y sin `CLONE_VFORK`, crea un hijo
-con PID, registros, `mm_struct`, mapas y memoria privada independientes.
-El planificador de Linux ejecuta ambos procesos. Pipes, descriptores,
-señales, `execve()` y `waitpid()` siguen pasando por el kernel Linux.
+`clone(SIGCHLD, 0, ...)`, without `CLONE_VM` and without `CLONE_VFORK`, creates a child
+with its own PID, registers, `mm_struct`, maps and private memory.
+The Linux scheduler runs both processes. Pipes, descriptors,
+signals, `execve()` and `waitpid()` still go through the Linux kernel.
 
-El backend inicial es **copia de bancos de memoria al cambiar de proceso**,
-no remapeo hardware ni emulación de instrucciones. Cada familia de procesos
-conserva sus direcciones originales; antes de ejecutar otro banco se guarda
-el residente y se restaura el entrante. El código XIP de sólo lectura queda
-compartido y los mapas `MAP_SHARED` no se copian.
+The initial backend is **copying memory banks when switching processes**,
+not hardware remapping or instruction emulation. Each family of processes
+keeps its original addresses; before another bank runs, the resident one is
+saved and the incoming one restored. Read-only XIP code stays
+shared and `MAP_SHARED` maps are not copied.
 
-Los respaldos se asignan en páginas de 4 KiB, sin exigir un bloque contiguo
-grande. Se usa una lista por `mm` protegida contra interrupciones para el
-cambio de contexto, y referencias de región para evitar liberar memoria
-residente mientras otro proceso aún la utiliza. Los accesos remotos de
-`/proc` y ptrace consultan el banco correspondiente, no el residente ajeno.
+The backing is allocated in 4 KiB pages, without demanding a large contiguous
+block. A list per `mm`, protected against interrupts, is used for the
+context switch, and region references avoid freeing resident memory
+while another process still uses it. Remote accesses through
+`/proc` and ptrace look at the corresponding bank, not at someone else's resident one.
 
-### Bancos por intercambio (`swap-banks.patch`) — es el modelo que se entrega
+### Swap banks (`swap-banks.patch`) — this is the model that ships
 
-> **Este parche corrompe memoria en la placa y está desactivado.** Un build
-> limpio de `1af3a5b` tomó `Illegal instruction in kernel` en `sys_stat64` en
-> un arranque y un `Oops` en `__rb_erase_color` bajo `exit_mmap` en otro, y
-> bash se declaró restringido y se cerró solo. Los tres son páginas de un
-> proceso apareciendo dentro de otro, que es justo lo que este parche mueve.
-> El modelo de host (`test-reclaim.py`) pasa, así que lo que está mal no está
-> en la contabilidad de páginas que ese test cubre. Se compila con
-> `FORK_SWAP_BANKS=1`, como registro del intento. Lo de abajo describe el
-> diseño y las mediciones, que fueron reales, no lo que se entrega.
+> **This patch corrupts memory on the board and is disabled.** A clean
+> build of `1af3a5b` took `Illegal instruction in kernel` in `sys_stat64` on
+> one boot and an `Oops` in `__rb_erase_color` under `exit_mmap` on another, and
+> bash declared itself restricted and closed on its own. All three are pages of one
+> process appearing inside another, which is exactly what this patch moves.
+> The host model (`test-reclaim.py`) passes, so what is wrong is not
+> in the page accounting which that test covers. It is compiled with
+> `FORK_SWAP_BANKS=1`, as a record of the attempt. What follows describes the
+> design and the measurements, which were real, not what ships.
 >
-> **Actualización 2026-09-13.** Se le corrigieron cuatro defectos estructurales,
-> todos en `nommu_bank_switch()`, que corre dentro del cambio de contexto con el
-> lock del runqueue tomado y las interrupciones apagadas (ver incidente 16 en
-> DEVELOPMENT.md). El latch de inconsistencia que se añadió **nunca disparó**:
-> la contabilidad de páginas es correcta. Aun así, diez arranques de fábrica
-> contra diez del modelo de copia en el mismo kernel dan swap 2 FAIL / 1 PASS /
-> 7 INCONCLUSIVE contra copia 2 FAIL / 5 PASS / 3 INCONCLUSIVE. Sigue apagado.
-> La diferencia que queda no es de contabilidad: el modelo de copia guarda la
-> memoria de cada proceso en dos lugares y el de intercambio en uno, así que la
-> corrupción del incidente 15 es sobrevivible con copia y fatal con intercambio.
-> **Actualización 2026-09-14: vuelve, y por defecto.** El incidente 15 se
-> cerró: era el firmware no invalidando la caché de flash tras las escrituras
-> de Linux, no la RAM ni el fork. Con el firmware corregido, veinte arranques
-> de fábrica con el intercambio puesto: **20 limpios, el pestillo nunca
-> disparó**, y el intercambio trabajando en todos (`ForkSwitchMax` 13,8–14,3
-> ms). Lo único que lo mataba era leer páginas rancias, que el modelo de copia
-> sobrevivía por tener dos ejemplares de cada cosa y este no. `FORK_SWAP_BANKS=0`
-> construye el de copia. Lo de sacar programas del `fork()` sigue valiendo y
-> se suma: `make` y `jobq` en 0 kB, más el resto a N−1.
+> **Update 2026-09-13.** Four structural defects were fixed in it, all in
+> `nommu_bank_switch()`, which runs inside the context switch with the
+> runqueue lock held and interrupts off (see incident 16 in
+> DEVELOPMENT.md). The inconsistency latch that was added **never fired**:
+> the page accounting is correct. Even so, ten factory boots
+> against ten of the copy model on the same kernel give swap 2 FAIL / 1 PASS /
+> 7 INCONCLUSIVE against copy 2 FAIL / 5 PASS / 3 INCONCLUSIVE. It stays off.
+> The remaining difference is not one of accounting: the copy model keeps each
+> process's memory in two places and the swap model in one, so the
+> corruption of incident 15 is survivable with copy and fatal with swap.
+> **Update 2026-09-14: it is back, and the default.** Incident 15 is
+> closed: it was the firmware not invalidating the flash cache after Linux's
+> writes, neither the RAM nor fork. With the fixed firmware, twenty factory
+> boots with swap on: **20 clean, the latch never
+> fired**, and swap working in all of them (`ForkSwitchMax` 13.8–14.3
+> ms). The only thing that killed it was reading stale pages, which the copy model
+> survived because it had two copies of everything and this one does not. `FORK_SWAP_BANKS=0`
+> builds the copy one. Moving programs off `fork()` is still worth it and
+> adds up: `make` and `jobq` at 0 kB, plus the rest at N−1.
 
 
-El proceso residente no tiene respaldo propio: sus datos están en la región
-misma, así que un juego de páginas a su nombre era peso muerto. En el cambio de
-contexto se **intercambia** el contenido de cada página residente con la del
-banco entrante, en vez de guardar y restaurar; al terminar, el banco entrante
-contiene los datos del proceso saliente y simplemente cambia de dueño. Para N
-procesos sobre una región hacen falta N−1 juegos, no N, y el primer `fork()`
-asigna uno, no dos.
+The resident process has no backing of its own: its data is in the region
+itself, so a set of pages in its name was dead weight. On a context
+switch the content of each resident page is **swapped** with that of the
+incoming bank, instead of saving and restoring; at the end, the incoming bank
+holds the data of the outgoing process and simply changes owner. For N
+processes on one region N−1 sets are needed, not N, and the first `fork()`
+allocates one, not two.
 
-El tráfico de memoria por cambio no varía: dos cargas y dos almacenamientos por
-palabra es lo que ya costaban los dos `memcpy`. Lo que cambia es la huella.
-Medido en placa con `programbench` (pico de respaldo global durante la corrida):
-socat 296 → 144 KiB, MicroPython 512 → 384, Dash 560 → 420, Bash 892 → 800. La
-mitad exacta se cumple para un `fork()` simple de una región; una batería de
-shell mantiene varios procesos vivos a la vez, donde N−1 frente a N es una
-fracción menor.
+The memory traffic per switch does not change: two loads and two stores per
+word is what the two `memcpy` already cost. What changes is the footprint.
+Measured on the board with `programbench` (peak of global backing during the run):
+socat 296 → 144 KiB, MicroPython 512 → 384, Dash 560 → 420, Bash 892 → 800. The
+exact half holds for a simple `fork()` of one region; a shell
+battery keeps several processes alive at once, where N−1 against N is a smaller
+fraction.
 
-`bank_access()` deshabilita interrupciones por página, no por toda la longitud
-pedida: leer `/proc/PID/mem` de un proceso bancado podía pedir un `memcpy` de
-512 KiB con interrupciones cortadas. El techo de memoria privada bancable es el
-parámetro `fork_bank_max_bytes`; también acota cuánto dura un cambio de contexto
-con interrupciones deshabilitadas.
+`bank_access()` disables interrupts per page, not for the whole requested
+length: reading `/proc/PID/mem` of a banked process could ask for a `memcpy` of
+512 KiB with interrupts off. The ceiling of private memory that can be banked is the
+parameter `fork_bank_max_bytes`; it also bounds how long a context switch
+with interrupts disabled lasts.
 
-### Por qué no hay copy-on-write
+### Why there is no copy-on-write
 
-No es una limitación de esta implementación sino del chip. El manual de
-referencia del ESP32-S3 (§15.6, *Unauthorized Access and Interrupts*) describe
-qué pasa ante un acceso a memoria sin permiso: «All write attempts will fail»
-y «An interrupt will be triggered». La escritura se **descarta** y llega una
-interrupción **asíncrona** — no una excepción de datos sincrónica que permita
-copiar la página y reejecutar el `store`. Además solo se registra la primera
-violación. Sin un fallo de escritura reanudable no hay forma de implementar
-COW, con o sin el módulo PMS.
+It is not a limitation of this implementation but of the chip. The
+ESP32-S3 reference manual (§15.6, *Unauthorized Access and Interrupts*) describes
+what happens on a memory access without permission: "All write attempts will fail"
+and "An interrupt will be triggered". The write is **discarded** and an
+**asynchronous** interrupt arrives — not a synchronous data exception that would allow
+copying the page and re-executing the `store`. Besides, only the first
+violation is recorded. Without a resumable write fault there is no way to implement
+COW, with or without the PMS module.
 
-No cambia los registros de la MMU externa usados por `mmu-run`.
-No es protección de memoria: Linux continúa con `CONFIG_MMU=n`.
+It does not change the registers of the external MMU used by `mmu-run`.
+It is not memory protection: Linux still has `CONFIG_MMU=n`.
 
-## ABI y uso
+## ABI and use
 
-La uClibc de este toolchain NOMMU omite `fork()`. `fork-compat.c` proporciona
-la entrada para programas de un solo hilo, mediante la syscall Xtensa `clone`.
-Se incluye directamente al enlazar el test estático y se ofrece como
-`/usr/lib/libfork.so.0` para ejecutables dinámicos Xtensa Linux FDPIC.
+The uClibc of this NOMMU toolchain omits `fork()`. `fork-compat.c` provides
+the entry for single-threaded programs, through the Xtensa syscall `clone`.
+It is included directly when linking the static test and is offered as
+`/usr/lib/libfork.so.0` for dynamic Xtensa Linux FDPIC executables.
 
 ```sh
 /usr/bin/fork-test
@@ -114,98 +114,98 @@ Se incluye directamente al enlazar el test estático y se ofrece como
 fork-run /usr/bin/fork-test-dynamic
 ```
 
-Un programa nuevo puede enlazar con `-l:libfork.so.0`. `fork-run PROGRAM`
-precarga esa biblioteca con `LD_PRELOAD`; no transforma arquitectura, ABI,
-formato ELF ni bibliotecas incompatibles. No modifica binarios estáticos.
-Esto es independiente de `mmu-run`: **los programas Linux no se ejecutan
-como payloads del runtime MMU**.
+A new program can link with `-l:libfork.so.0`. `fork-run PROGRAM`
+preloads that library with `LD_PRELOAD`; it does not transform architecture, ABI,
+ELF format or incompatible libraries. It does not modify static binaries.
+This is independent of `mmu-run`: **Linux programs do not run
+as payloads of the MMU runtime**.
 
-## Límites actuales, no ocultarlos
+## Current limits, not to be hidden
 
-- Sólo Linux monoprocesador. El otro núcleo puede seguir ejecutando IDF.
-- Rechaza fork con `mm_users != 1`: falta soporte de fork multihilo y
-  la reparación general de cerrojos heredados de libc. La actualización
-  documentada en `../programs/README.md` agrega hasta 32 callbacks
-  `pthread_atfork`, probados en placa, pero no fork multihilo ni descarga
-  de bibliotecas con callbacks registrados.
-- Límite inicial: 512 KiB de regiones privadas respaldadas por proceso.
-  La RAM real disponible puede imponer un límite menor. Con bancos por
-  intercambio, dos procesos con D bytes privados necesitan aproximadamente
-  2D: la memoria residente más un único juego de respaldo, que cambia de
-  dueño en cada cambio de contexto.
-- No hay COW, swap ni paginación bajo demanda (ver «Por qué no hay
-  copy-on-write»). Se intercambian los bancos completos que cambian de
-  propietario; el coste de planificación aumenta con D.
-- Rechaza regiones privadas con páginas fijadas. Impide nuevas fijaciones
-  GUP de regiones bancadas: no se admite DMA/asíncrono sobre esos buffers.
-- No admite dividir ni desmapear parcialmente una región bancada. Desmapear
-  la región completa y terminar/ejecutar otro proceso sí tienen liberación.
-- No admite fork de mapas ejecutables privados de archivos cargados en RAM;
-  requieren resolver aparte la coherencia entre las cachés I/D del S3.
-- Todavía no valida las extensiones de memoria compartida, ptrace, handlers
-  complejos de señales, fork concurrente multihilo o fallo parcial de reserva
-  mediante una batería completa de pruebas. Un fallo de duplicación puede
-  dejar respaldos del padre asignados hasta que se desmapeen sus regiones.
-- La ruta genérica `dup_mm()` puede devolver `ENOMEM` incluso cuando una
-  restricción del backend causó el rechazo. Falta mejorar ese diagnóstico.
-- No implica que Neovim, CPython o un binario para otra arquitectura funcionen.
-  Hay que portar/enlazar sus dependencias y medir flash, heap y stack.
+- Single-processor Linux only. The other core can keep running IDF.
+- It rejects fork with `mm_users != 1`: multithreaded fork and
+  the general repair of locks inherited from libc are missing. The update
+  documented in `../programs/README.md` adds up to 32
+  `pthread_atfork` callbacks, tested on the board, but not multithreaded fork or
+  unloading libraries with registered callbacks.
+- Initial limit: 512 KiB of backed private regions per process.
+  The RAM actually available can impose a lower limit. With swap
+  banks, two processes with D private bytes need approximately
+  2D: the resident memory plus a single backing set, which changes
+  owner at every context switch.
+- There is no COW, swap or demand paging (see "Why there is no
+  copy-on-write"). Complete banks that change owner are
+  swapped; the scheduling cost grows with D.
+- It rejects private regions with pinned pages. It prevents new GUP
+  pins of banked regions: DMA/async on those buffers is not supported.
+- It does not support splitting or partially unmapping a banked region. Unmapping
+  the complete region and ending/executing another process do free it.
+- It does not support fork of private executable maps of files loaded in RAM;
+  they need the coherence between the S3's I/D caches to be solved separately.
+- It does not yet validate the extensions of shared memory, ptrace, complex
+  signal handlers, concurrent multithreaded fork or partial allocation failure
+  with a complete test battery. A failed duplication can
+  leave the parent's backing allocated until its regions are unmapped.
+- The generic path `dup_mm()` can return `ENOMEM` even when a
+  restriction of the backend caused the rejection. That diagnostic needs improving.
+- It does not imply that Neovim, CPython or a binary for another architecture work.
+  Their dependencies have to be ported/linked, and flash, heap and stack measured.
 
-## Construcción reproducible local
+## Reproducible local build
 
 ```sh
 bash experiments/mmu-poc/fork/build-kernel.sh
 bash experiments/mmu-poc/fork/make-image.sh
 ```
 
-`build-kernel.sh` copia el árbol de Linux existente a `out/linux-fork`, aplica
-`kernel.patch` y activa `CONFIG_XTENSA_NOMMU_FORK=y`. No ejecuta limpiezas
-en el árbol original. `make-image.sh` parte de `out/rootfs-probe.cramfs`,
-conserva el runtime y MicroPython e incorpora los tests y la biblioteca.
-Ninguno de estos scripts flashea automáticamente.
+`build-kernel.sh` copies the existing Linux tree to `out/linux-fork`, applies
+`kernel.patch` and enables `CONFIG_XTENSA_NOMMU_FORK=y`. It runs no cleanups
+in the original tree. `make-image.sh` starts from `out/rootfs-probe.cramfs`,
+keeps the runtime and MicroPython and adds the tests and the library.
+Neither of these scripts flashes automatically.
 
-Los productos son `out/xipImage-fork` (partición Linux, offset `0x140000`,
-máximo 4 MiB) y `out/rootfs-fork.cramfs` (offset `0x540000`, máximo 7,5 MiB).
-`out/kernel-before-fork.bin` contiene el respaldo de los 4 MiB de la
-partición Linux anterior, leído directamente de la placa.
+The products are `out/xipImage-fork` (Linux partition, offset `0x140000`,
+4 MiB at most) and `out/rootfs-fork.cramfs` (offset `0x540000`, 7.5 MiB at most).
+`out/kernel-before-fork.bin` holds the backup of the 4 MiB of the
+previous Linux partition, read directly from the board.
 
-## Verificación
+## Verification
 
-El programa prueba memoria global, BSS, stack y heap independientes con
-64 intercambios bidireccionales por pipes, fork anidado, fork + exec,
-estado de salida, SIGTERM y ocho ciclos adicionales de creación/liberación.
-La batería también se ejecuta en el host; esa ejecución comprueba el test,
-**no demuestra que el backend del kernel del ESP32 funcione**.
+The program tests independent global memory, BSS, stack and heap with
+64 bidirectional exchanges over pipes, nested fork, fork + exec,
+exit status, SIGTERM and eight additional create/free cycles.
+The battery also runs on the host; that run checks the test,
+**it does not show that the ESP32 kernel backend works**.
 
-Primera ejecución física: cinco pruebas pasaron, pero hubo advertencias del
-iterador Maple Tree. Se corrigió su reposicionamiento antes de cada inserción
-y se añadió el bloqueo de escritura del `mm` del hijo. Esa versión inicial
-no debe tratarse como una ejecución limpia. Registro: `out/fork-board.log`.
+First physical run: five tests passed, but there were warnings from the
+Maple Tree iterator. Its repositioning before each insertion was fixed
+and the write lock of the child's `mm` added. That initial version
+must not be treated as a clean run. Log: `out/fork-board.log`.
 
-Versión corregida en la placa: **`6.11.0-forkbank #6`**, probada el
-2026-09-05. Registro: `out/fork-board-clean.log`.
+Fixed version on the board: **`6.11.0-forkbank #6`**, tested on
+2026-09-05. Log: `out/fork-board-clean.log`.
 
-- 4 baterías del ejecutable estático y 4 del dinámico, más 1 del dinámico
-  mediante `fork-run`: **9/9 baterías completas, 45/45 grupos de pruebas**.
-- Cada batería crea 13 hijos: **117 forks**, incluyendo los nietos;
-  **576 intercambios bidireccionales** por pipes.
-- Memoria privada respaldada: 64 KiB en el estático, 96 KiB en el dinámico.
-- En el mismo arranque pasaron A/B/A/B de `mmu-run`, el self-test de
-  MicroPython y el heap de 128 KiB de `mmu-tools`.
-- `tainted=0` al final y sin coincidencias reales de WARNING, BUG, Oops,
-  OOM o panic en `dmesg`. Uptime inicial de pruebas: unos 19 s; final: 242 s.
-- Wi-Fi: escaneo en `espsta0` devolvió 7 BSS. El primer intento usó por error
-  `wlan0` y devolvió `No such device`; no fue un fallo del driver.
-- RAM libre: 1580 KiB antes, 1288 KiB después de las baterías; caché/buffers
-  pasó de 752 a 1392 KiB. Esto no demuestra ausencia de fugas en todos los
-  caminos; sí muestra que las ejecuciones repetidas completaron sin OOM.
-- SHA256 de ambos tests y de la biblioteca verificados dentro de la placa.
-- Host: batería normal y ASan/UBSan completas; LeakSanitizer deshabilitado
-  por la restricción del entorno. Scripts comprobados con `bash -n`.
+- 4 batteries of the static executable and 4 of the dynamic one, plus 1 of the dynamic
+  one through `fork-run`: **9/9 complete batteries, 45/45 test groups**.
+- Each battery creates 13 children: **117 forks**, including the grandchildren;
+  **576 bidirectional exchanges** over pipes.
+- Backed private memory: 64 KiB in the static one, 96 KiB in the dynamic one.
+- On the same boot, A/B/A/B of `mmu-run`, the MicroPython
+  self-test and the 128 KiB heap of `mmu-tools` passed.
+- `tainted=0` at the end and no real matches of WARNING, BUG, Oops,
+  OOM or panic in `dmesg`. Uptime at the start of the tests: about 19 s; at the end: 242 s.
+- Wi-Fi: a scan on `espsta0` returned 7 BSS. The first attempt used
+  `wlan0` by mistake and returned `No such device`; it was not a driver fault.
+- Free RAM: 1580 KiB before, 1288 KiB after the batteries; cache/buffers
+  went from 752 to 1392 KiB. This does not prove the absence of leaks on every
+  path; it does show that the repeated runs completed without OOM.
+- SHA256 of both tests and of the library verified on the board.
+- Host: normal battery and ASan/UBSan complete; LeakSanitizer disabled
+  because of the environment's restriction. Scripts checked with `bash -n`.
 
-Imágenes verificadas por esptool al flashear:
+Images verified by esptool when flashing:
 
-| Archivo | Bytes | SHA256 |
+| File | Bytes | SHA256 |
 |---|---:|---|
 | `xipImage-fork` | 3432520 | `4746034851964b8c27ae21f1fe1a346a061502c8d06b4e3621d2092a3768007e` |
 | `rootfs-fork.cramfs` | 7147520 | `297fc5fed3ab418bc17a1168df49334af38744830850532810daf5ae65dfefd3` |
@@ -213,6 +213,6 @@ Imágenes verificadas por esptool al flashear:
 | `fork-test-dynamic` | 10336 | `04a5f4275de77ee82ea339058017c2445dd0a31ab0d7f571aba3dd1d25b19daf` |
 | `libfork.so.0` | 4028 | `b575738a366a5dad4d313ec8d888accebd04770ea8ff15faaa6084e90425e643` |
 
-Los binarios cambian de hash si se reconstruye el kernel con otra fecha o
-número de compilación. El parche guardado corresponde al código corregido;
-su aplicación inversa en seco fue verificada sobre `out/linux-fork`.
+The binaries change hash if the kernel is rebuilt with another date or
+build number. The saved patch corresponds to the fixed code;
+its reverse application was verified with a dry run on `out/linux-fork`.

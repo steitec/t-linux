@@ -10,8 +10,8 @@ spec = importlib.util.spec_from_file_location('profiles', here / 'image-profiles
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 for name, selected in [('rootfs-all', set(p.PACKAGES)),
-                       ('rootfs-python-automatizacion', {'dash', 'make', 'micropython'}),
-                       ('rootfs-bash-red', {'bash', 'dash', 'make', 'socat'}),
+                       ('rootfs-python-automation', {'dash', 'make', 'micropython'}),
+                       ('rootfs-bash-network', {'bash', 'dash', 'make', 'socat'}),
                        ('rootfs-custom', {'bash', 'dash', 'micropython'})]:
     image = p.PROGRAMS / (name + '.cramfs')
     manifest = json.loads(image.with_suffix('.json').read_text())

@@ -1,10 +1,10 @@
-# Tareas programadas
+# Scheduled tasks
 
-Cron de BusyBox 1.36.1: `/usr/sbin/crond` y `/usr/bin/crontab`, sin un daemon
-adicional de correo. SQLite fue cancelado por el usuario: no se incluye ni
-se instala. Tampoco se agregan sudo o doas ni se cambian particiones.
+Cron of BusyBox 1.36.1: `/usr/sbin/crond` and `/usr/bin/crontab`, without an
+additional mail daemon. SQLite was cancelled by the user: it is neither included nor
+installed. No sudo or doas is added and no partitions are changed.
 
-## Uso
+## Use
 
 ```sh
 crontab -e
@@ -12,72 +12,72 @@ crontab -l
 cron-server status
 ```
 
-En el editor (nano por defecto), cada línea tiene cinco campos y un comando:
+In the editor (nano by default) each line has five fields and a command:
 
 ```cron
-# minuto hora día-del-mes mes día-de-semana comando
-*/5 * * * * /usr/bin/micropython /home/root/tarea.py >> /home/root/tarea.log 2>&1
-@reboot /bin/echo Arranque >> /home/root/arranques.log
+# minute hour day-of-month month day-of-week command
+*/5 * * * * /usr/bin/micropython /home/root/task.py >> /home/root/task.log 2>&1
+@reboot /bin/echo Boot >> /home/root/boots.log
 ```
 
-El archivo tarea.py del ejemplo debe existir; no se instala ninguna tarea
-por defecto. `crontab -r` borra **todas las tareas del usuario actual**.
-Root puede administrar otra cuenta con `crontab -u alice -e`.
-Cada usuario puede listar, editar e instalar solamente su propia tabla.
+The file task.py of the example must exist; no task is installed
+by default. `crontab -r` deletes **all tasks of the current user**.
+Root can manage another account with `crontab -u alice -e`.
+Each user can list, edit and install only their own table.
 
 ```sh
-cron-server off  # detiene y desactiva también para próximos arranques
-cron-server on   # activa ahora y para próximos arranques
+cron-server off  # stops it, and disables it for later boots too
+cron-server on   # enables it now and for later boots
 ```
 
-El servicio usa `/bin/sh` por defecto para ahorrar RAM; el login continúa en
-Bash. Una tabla puede declarar `SHELL=/bin/bash`, pero eso cuesta más memoria.
-`HOME` y las credenciales corresponden al propietario de la tabla. El PATH
-predeterminado es `/usr/bin:/bin:/usr/sbin:/sbin`; se puede declarar `PATH=...`.
-Es preferible usar rutas absolutas y redirigir stdout/stderr a un archivo:
-no hay envío de correo. `tail /var/log/messages` muestra eventos del daemon.
+The service uses `/bin/sh` by default to save RAM; the login stays on
+Bash. A table can declare `SHELL=/bin/bash`, but that costs more memory.
+`HOME` and the credentials are those of the table's owner. The default
+PATH is `/usr/bin:/bin:/usr/sbin:/sbin`; `PATH=...` can be declared.
+It is better to use absolute paths and to redirect stdout/stderr to a file:
+no mail is sent. `tail /var/log/messages` shows events of the daemon.
 
-Las tablas viven en `/etc/cron/crontabs` sobre la partición persistente de
-/etc, no en /tmp. `@reboot` se ejecuta al arrancar el daemon por primera vez
-en un arranque del sistema, no cada vez que se lo reinicia manualmente.
-Las tareas sobreviven al cierre del COM si la consola no provoca un reset.
+The tables live in `/etc/cron/crontabs` on the persistent partition of
+/etc, not in /tmp. `@reboot` runs when the daemon starts for the first time
+in a boot of the system, not every time it is restarted by hand.
+The tasks survive closing COM if the console does not cause a reset.
 
-Cron trabaja con la fecha/hora de **la placa**, no la del PC. Verificar `date`:
-sin RTC adicional, un arranque puede comenzar en 1970 hasta sincronizar hora
-por red o ajustarla manualmente. Para horas/calendario reales hace falta una
-hora correcta; no se promete recuperar ejecuciones perdidas mientras está
-apagada. La resolución es de un minuto, no segundos. No es systemd timers.
+Cron works with the date/time of **the board**, not of the PC. Check `date`:
+without an additional RTC a boot can start in 1970 until the time is synchronized
+over the network or set by hand. Real times/calendars need a
+correct clock; recovering runs missed while it was
+off is not promised. The resolution is one minute, not seconds. It is not systemd timers.
 
-Mientras no se recargue la tabla, BusyBox no inicia otra instancia de una
-misma línea mientras su trabajo sigue vivo. Líneas distintas sí pueden coincidir: dimensionar la RAM
-o usar `jobq` para limitar la concurrencia dentro de un trabajo.
+As long as the table is not reloaded, BusyBox does not start another instance of the
+same line while its job is still alive. Different lines can coincide: plan the RAM
+or use `jobq` to limit the concurrency within a job.
 
-## Integración
+## Integration
 
-`cron-setup` prepara los directorios e instala el hook S50crond ausente en
-instalaciones existentes; no reemplaza tablas ni un hook personalizado.
-En imágenes nuevas, el overlay ya contiene el hook. El estado inicial es
-habilitado, sin tareas. La carpeta `/etc/cron` es root 0711 para que el editor
-sin privilegios acceda a su temporal propio; `/etc/cron/crontabs` es root 0700
-y las tablas son root 0600. BusyBox SUID comprueba al usuario solicitante.
+`cron-setup` prepares the directories and installs the missing hook S50crond in
+existing installations; it replaces neither tables nor a customized hook.
+In new images the overlay already contains the hook. The initial state is
+enabled, without tasks. The directory `/etc/cron` is root 0711 so that the
+unprivileged editor can reach its own temporary file; `/etc/cron/crontabs` is root 0700
+and the tables are root 0600. SUID BusyBox checks the requesting user.
 
-El servicio se identifica por PID y nombre al detenerlo; no se usa el nombre
-del enlace BusyBox como si fuera un proceso independiente. El lanzamiento
-fija un entorno básico y espera el PID antes de anunciar que arrancó.
-Se habilita FEATURE_PIDFILE con directorio /var/run: el PID y el marcador
-de @reboot deben estar en RAM escribible, no en la raíz cramfs.
-No convierte los servicios a Bash.
+The service is identified by PID and name when it is stopped; the name
+of the BusyBox link is not used as if it were an independent process. The launch
+sets a basic environment and waits for the PID before announcing that it started.
+FEATURE_PIDFILE is enabled with the directory /var/run: the PID and the marker
+of @reboot must be in writable RAM, not in the cramfs root.
+It does not convert the services to Bash.
 
-También se habilita FEATURE_CROND_D: BusyBox 1.36.1 condiciona a esa opción
-la copia de la línea que necesita el parser de @reboot y otros horarios
-especiales. Sin ella, @reboot terminaba el daemon al leer la tabla. Habilitar
-la opción no activa el registro de depuración del servicio: arranca con -l 8.
+FEATURE_CROND_D is enabled too: BusyBox 1.36.1 makes the copy of the line that
+the parser of @reboot and other special times needs depend on that
+option. Without it, @reboot ended the daemon when the table was read. Enabling
+the option does not switch on debug logging of the service: it starts with -l 8.
 
-Se corrige el entorno por trabajo en crond: PATH tiene su propio puntero en
-el camino NOMMU/putenv, separado de SHELL; cuando una tabla no especifica
-PATH se restaura el predeterminado, sin heredar el de otra tabla.
+The environment per job in crond is fixed: PATH has its own pointer in
+the NOMMU/putenv path, separate from SHELL; when a table does not specify
+PATH the default is restored, without inheriting that of another table.
 
-## Construcción
+## Build
 
 ```sh
 bash experiments/mmu-poc/programs/build-netcat.sh
@@ -87,32 +87,32 @@ python3 experiments/mmu-poc/programs/test-cron-image.py \
   experiments/mmu-poc/out/programs/rootfs-cron-special-ready.cramfs
 ```
 
-La imagen completa mide 7.819.264 bytes; quedan 45.056 bytes (44 KiB).
-Son 8.192 bytes adicionales respecto de la imagen de usuarios/sesiones.
+The complete image measures 7,819,264 bytes; 45,056 bytes (44 KiB) are left.
+That is 8,192 bytes more than the image with users/sessions.
 SHA256: `a2fbccd878a2e9228d49c866c44889f5fb6d052e88fc5039feed960f82bb6e99`.
-Se escribe solo rootfs en 0x540000. Se conservan kernel, /etc y /home.
+Only the rootfs is written at 0x540000. Kernel, /etc and /home are kept.
 
-`test-cron-board.py PORT` crea dos usuarios temporales, instala tareas,
-espera su minuto real, comprueba UID/HOME/PATH/SHELL, permisos, edición,
-on/off y realiza un reboot para verificar persistencia y @reboot. Elimina
-sus tablas y usuarios al terminar. No altera el reloj para acelerar pruebas.
+`test-cron-board.py PORT` creates two temporary users, installs tasks,
+waits for their real minute, checks UID/HOME/PATH/SHELL, permissions, editing,
+on/off and reboots to verify persistence and @reboot. It removes
+its tables and users at the end. It does not alter the clock to speed up tests.
 
-## Pruebas en placa (2026-09-05)
+## Tests on the board (2026-09-05)
 
-Con la imagen identificada arriba y el kernel existente `6.11.0-forkbank #11`:
+With the image identified above and the existing kernel `6.11.0-forkbank #11`:
 
-- Dos tablas ejecutaron trabajos en un límite de minuto real, con UID,
-  propietario de archivos, HOME, SHELL y PATH correctos y separados.
-- Usuarios sin root pudieron listar, instalar y editar su tabla; no pudieron
-  leer la del otro usuario ni administrar la de root.
-- `cron-server off/on` detuvo y arrancó el daemon. Tras un reinicio real,
-  las tablas persistieron y @reboot se ejecutó como su usuario propietario.
-- Kernel sin taint y SQLite ausente. Se retiraron las cuentas, homes y tablas
-  temporales de las pruebas; no se dejó ninguna tarea de ejemplo instalada.
-- Con cron activo también pasaron procesos 10/10, Bash, MicroPython (cinco
-  forks con heap independiente), login hush, Dash y socat/nc por TCP, UDP y
-  sockets Unix locales. Registro: `out/programs/cron-final-regressions.log`.
+- Two tables ran jobs at a real minute boundary, with correct and separate UID,
+  file owner, HOME, SHELL and PATH.
+- Users without root could list, install and edit their table; they could not
+  read that of the other user or manage root's.
+- `cron-server off/on` stopped and started the daemon. After a real reboot
+  the tables persisted and @reboot ran as its owner.
+- Kernel without taint and SQLite absent. The temporary accounts, homes and tables
+  of the tests were removed; no example task was left installed.
+- With cron active, processes 10/10, Bash, MicroPython (five
+  forks with independent heap), hush login, Dash and socat/nc over TCP, UDP and
+  local Unix sockets passed too. Log: `out/programs/cron-final-regressions.log`.
 
-Registro local: `out/programs/cron-special-functional.log`. El test de imagen
-también comprueba los requisitos de configuración que causaron los fallos
-iniciales (PID en RAM y copia de línea para horarios especiales).
+Local log: `out/programs/cron-special-functional.log`. The image test
+also checks the configuration requirements that caused the initial
+failures (PID in RAM and the copy of the line for special times).

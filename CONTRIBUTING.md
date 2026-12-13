@@ -10,6 +10,6 @@ This is a small hobby project, so any help counts.
   touches the kernel or the firmware, say how you tested it on a board.
 - **Security?** Read [SECURITY.md](SECURITY.md) first.
 
-And if this saved you a weekend and you feel like it, you can
-[chip in here](https://donation.streamiverse.io/paulneja). Totally optional,
-the project stays free either way.
+If it has nothing to do with the T-Deck, it probably belongs to
+[Linux-on-esp32-S3](https://github.com/paulneja/Linux-on-esp32-S3), which
+T-Linux is built on.

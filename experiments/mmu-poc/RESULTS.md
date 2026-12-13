@@ -1,55 +1,55 @@
-# Resultado físico — 2026-09-05
+# Physical result — 2026-09-05
 
-Este registro conserva el ensayo original de **datos** y sus hashes.
-La fase posterior de ejecución está en [EXECUTION-RESULTS.md](EXECUTION-RESULTS.md).
+This record keeps the original **data** trial and its hashes.
+The later execution phase is in [EXECUTION-RESULTS.md](EXECUTION-RESULTS.md).
 
-ESP32-S3 revisión 0.2, flash 16 MiB, PSRAM 8 MiB. Consola COM/UART.
-Linux nativo 6.11.0, kernel y firmware originales; rootfs experimental
-con dos diagnósticos XIP y `/etc` de prueba con historial desactivado.
+ESP32-S3 revision 0.2, 16 MiB flash, 8 MiB PSRAM. COM/UART console.
+Native Linux 6.11.0, original kernel and firmware; experimental rootfs
+with two XIP diagnostics and a test `/etc` with the history disabled.
 
-## Ensayo aceptado
+## Accepted trial
 
-40 invocaciones individuales, 20 estáticas y 20 dinámicas, enviadas desde
-el PC por una única conexión serie. Sin bucles de shell en la placa.
+40 individual calls, 20 static and 20 dynamic, sent from
+the PC over a single serial connection. No shell loops on the board.
 
-- 40/40 aprobaron; 160 cambios A/B de la ventana `0x3d000000`.
-- 2.621.440 comparaciones de palabras de 32 bits a través de la ventana.
-- Escrituras por la ventana verificadas también desde las direcciones nativas.
-- Al terminar: entrada MMU `0x100 = 0x4000` (inválida) y registro de
-  pausa de núcleos `0x600080bc = 0x00000000`.
-- Media: 2.614.380,9 ciclos, unos 10,893 ms a 240 MHz **por ensayo completo**.
-  Incluye sincronizaciones, cuatro mapeos, lecturas y escrituras; NO es
-  una medida del coste de un cambio de contexto ni de una sola entrada MMU.
-- No hubo OOM, SIGSEGV ni errores de comprobación en esta serie.
-- `uptime` avanzó de 10 a 81 segundos sin reiniciar.
-- Memoria libre: 1892 KiB al inicio, 1640 tras 20 ensayos y 1876 tras 40.
-  No es una medida precisa del pico de memoria del proceso.
-- Después de los ensayos, `iw dev espsta0 scan` terminó con código 0 y
-  encontró 6 BSS: el firmware de core 0 siguió respondiendo.
+- 40/40 passed; 160 A/B changes of the window `0x3d000000`.
+- 2,621,440 comparisons of 32-bit words through the window.
+- Writes through the window also verified from the native addresses.
+- At the end: MMU entry `0x100 = 0x4000` (invalid) and core
+  pause register `0x600080bc = 0x00000000`.
+- Average: 2,614,380.9 cycles, about 10.893 ms at 240 MHz **per complete trial**.
+  It includes synchronizations, four mappings, reads and writes; it is NOT
+  a measurement of the cost of a context switch or of a single MMU entry.
+- There was no OOM, SIGSEGV or check error in this series.
+- `uptime` advanced from 10 to 81 seconds without a reboot.
+- Free memory: 1892 KiB at the start, 1640 after 20 trials and 1876 after 40.
+  It is not a precise measurement of the process's memory peak.
+- After the trials `iw dev espsta0 scan` ended with code 0 and
+  found 6 BSS: the firmware on core 0 kept responding.
 
-Una salida representativa:
+A representative output:
 
 ```text
 Remap: switches=4 comparisons=65536 cycles=2613324 stage=13 fatal=0
 PASS: read/write A -> B -> A -> B, native readback, alias OFF.
 ```
 
-Registro completo local: `out/remap-clean.log` (ignorado por Git).
+Complete local log: `out/remap-clean.log` (ignored by Git).
 
-## Fallos conservados, no contados como éxito
+## Failures kept, not counted as success
 
-- Desde `/tmp`, los ELF dinámicos fallaron en el cargador y el estático
-  produjo SIGSEGV, pese a que SHA-256 coincidía. Los mismos diagnósticos
-  funcionaron desde flash/XIP. La ejecución desde RAM queda pendiente.
-- Con el historial original, hasta `echo READY` se bloqueó antes de dar
-  salida. Hush escribe el historial antes de ejecutar el comando. Con
-  `HISTFILE=/dev/null` las pruebas pudieron continuar: es una mitigación
-  de laboratorio, no una reparación de la ruta general de escritura a flash.
-- Un intento de repetir mediante un bucle complejo de hush acumuló procesos
-  y disparó el OOM killer. Se reinició la placa y se sustituyó ese método
-  por las 40 invocaciones individuales documentadas arriba.
+- From `/tmp` the dynamic ELFs failed in the loader and the static one
+  produced SIGSEGV, although the SHA-256 matched. The same diagnostics
+  worked from flash/XIP. Execution from RAM is still open.
+- With the original history even `echo READY` blocked before giving
+  output. Hush writes the history before running the command. With
+  `HISTFILE=/dev/null` the tests could continue: it is a laboratory
+  mitigation, not a repair of the general path for writing to flash.
+- An attempt to repeat through a complex hush loop piled up processes
+  and triggered the OOM killer. The board was rebooted and that method replaced
+  with the 40 individual calls documented above.
 
-## Artefactos del ensayo
+## Artifacts of the trial
 
 ```text
 rootfs-probe.cramfs
@@ -62,12 +62,12 @@ mmu-probe-dynamic (13612 bytes)
 5959b0c3bc782ca6cafeda4c5ac5f13448bc0c4845d262ae74ce931123b45c48
 ```
 
-Las imágenes originales de `images/` no se modificaron. La placa sí fue
-reflasheada, incluyendo su configuración y datos anteriores, con autorización.
-No hubo pushes ni publicación externa.
+The original images in `images/` were not modified. The board was
+reflashed, including its earlier configuration and data, with authorization.
+There were no pushes or external publication.
 
-## Límite de la prueba
+## Limit of the test
 
-Demuestra remapeo reversible de **datos** mediante la MMU externa del S3,
-sin emular CPU ni Linux. No demuestra ejecución de código por esa ventana,
-memoria virtual por proceso, aislamiento, `fork`, ni compatibilidad con Neovim.
+It demonstrates reversible remapping of **data** through the S3's external MMU,
+without emulating a CPU or Linux. It does not demonstrate running code through that window,
+virtual memory per process, isolation, `fork`, or compatibility with Neovim.

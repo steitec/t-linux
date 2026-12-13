@@ -1,5 +1,5 @@
 {
-  "label": "SWAP (FORK_SWAP_BANKS=1, 4 fixes + orphan list) sobre firmware con invalidacion de cache",
+  "label": "SWAP (FORK_SWAP_BANKS=1, 4 fixes + orphan list) on firmware with cache invalidation",
   "identity": {},
   "artifacts": "/home/paulneja/Arduino/prueba/Linux-on-esp32-S3-Preview/build-output/reproduce.pBg9Bz/artifacts",
   "rounds": [

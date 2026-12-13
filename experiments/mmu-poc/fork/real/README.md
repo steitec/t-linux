@@ -1,45 +1,45 @@
-# Binarios reales: Dash y GNU Make
+# Real binaries: Dash and GNU Make
 
-Experimento local del 2026-09-05. Sin pushes ni cambios en `images/`.
-Placa: ESP32-S3 N16R8; Linux `6.11.0-forkbank #7`; consola COM.
-Las mediciones iniciales con #6 se conservan abajo como historial.
-Los registros históricos usaban los nombres `dash-fork` y `gmake-fork`;
-las imágenes nuevas y los scripts ahora instalan `dash` y `make`.
+Local experiment of 2026-09-05. No pushes or changes in `images/`.
+Board: ESP32-S3 N16R8; Linux `6.11.0-forkbank #7`; COM console.
+The initial measurements with #6 are kept below as history.
+The historical logs used the names `dash-fork` and `gmake-fork`;
+the new images and the scripts now install `dash` and `make`.
 
-## Instalado y probado físicamente
+## Installed and physically tested
 
-| Programa | Binario | Tamaño | Resultado |
+| Program | Binary | Size | Result |
 |---|---|---:|---|
-| Dash 0.5.12 | `/usr/bin/dash` | 154488 bytes | Batería completa aprobada |
-| GNU Make 4.4.1 | `/usr/bin/make` | 297480 bytes | Batería completa aprobada |
+| Dash 0.5.12 | `/usr/bin/dash` | 154488 bytes | Complete battery passed |
+| GNU Make 4.4.1 | `/usr/bin/make` | 297480 bytes | Complete battery passed |
 
-Son programas originales compilados para Xtensa Linux FDPIC, enlazados con
-`libfork.so.0`. No son payloads de `mmu-run` ni reimplementaciones de juguete.
-El único cambio de fuentes en cada programa incorpora una declaración de
-`fork()` ausente en los headers NOMMU. Se conservan las licencias en el rootfs.
-La shell predeterminada `/bin/sh` no se reemplazó.
+They are original programs compiled for Xtensa Linux FDPIC, linked with
+`libfork.so.0`. They are neither `mmu-run` payloads nor toy reimplementations.
+The only source change in each program adds a declaration of
+`fork()` missing in the NOMMU headers. The licenses are kept in the rootfs.
+The default shell `/bin/sh` was not replaced.
 
-Dash mantiene su ruta original de `vfork()` para ciertos comandos externos;
-las subshells, pipelines y sustituciones probadas usan `fork()`.
+Dash keeps its original `vfork()` path for certain external commands;
+the tested subshells, pipelines and substitutions use `fork()`.
 
-Make usa `vfork()`: solo lanza una receta y hace `exec`, así que nunca necesita
-el respaldo copiado, y `vfork()` en NOMMU no copia nada. Antes se lo configuraba
-a propósito sin `posix_spawn` ni `vfork` para ejercitar el `fork()` del backend,
-lo que costaba una copia completa de la memoria privada por receta viva.
-`posix_spawn` sigue descartado, pero por una razón concreta: el `__spawni()` de
-esta uClibc devuelve `ENOSYS` en NOMMU en cuanto se le pasan acciones de
-archivo, y Make siempre se las pasa. `readelf` confirma que el Make compilado
-importa `vfork` y no `fork`.
+Make uses `vfork()`: it only launches a recipe and calls `exec`, so it never needs
+the copied backing, and `vfork()` on NOMMU copies nothing. It used to be configured
+on purpose without `posix_spawn` or `vfork` to exercise the backend's `fork()`,
+which cost a complete copy of the private memory per live recipe.
+`posix_spawn` is still ruled out, but for a concrete reason: the `__spawni()` of
+this uClibc returns `ENOSYS` on NOMMU as soon as it gets file
+actions, and Make always passes them. `readelf` confirms that the compiled Make
+imports `vfork` and not `fork`.
 
-Pruebas ejecutadas:
+Tests run:
 
-- Dash: variables privadas en subshell, sustitución con pipeline de tres
-  etapas, dos trabajos en segundo plano con `wait`, código de salida del
-  hijo, trap USR1 y diez sustituciones anidadas.
-- Make: dos recetas con `-j2` y archivos de presencia que comprueban que
-  ambas están activas, dependencia final, objetivo actualizado (`-q`),
-  simulación (`-n -B`) y receta que falla con 7; Make devuelve 2 como espera
-  la prueba. El mensaje `Error 7` es intencional, no un fallo de la batería.
+- Dash: private variables in a subshell, substitution with a three-stage
+  pipeline, two background jobs with `wait`, exit code of the
+  child, USR1 trap and ten nested substitutions.
+- Make: two recipes with `-j2` and presence files that check that
+  both are active, final dependency, up-to-date target (`-q`),
+  dry run (`-n -B`) and a recipe that fails with 7; Make returns 2 as the
+  test expects. The message `Error 7` is intentional, not a failure of the battery.
 
 ```sh
 dash /usr/share/fork-real/dash-test.sh
@@ -47,79 +47,79 @@ dash /usr/share/fork-real/make-test.sh
 make --version
 ```
 
-Ambas baterías llegaron a sus mensajes finales de éxito con planificación
-normal en el kernel #6. La primera ejecución de Dash superó el timeout de
-45 s; siguió avanzando y fue interrumpida manualmente antes de terminar.
-La segunda sí completó los seis grupos. No se cuenta la interrumpida como
-aprobada. El `wait` posterior desde hush falló porque ya había recogido al
-hijo: el éxito de esa repetición se basa en el marcador final del script
-con `set -eu`, no en ese `wait`.
+Both batteries reached their final success messages with normal
+scheduling on kernel #6. The first Dash run exceeded the 45 s
+timeout; it kept advancing and was interrupted by hand before it ended.
+The second one did complete the six groups. The interrupted one is not counted as
+passed. The later `wait` from hush failed because it had already reaped the
+child: the success of that repetition rests on the script's final marker
+with `set -eu`, not on that `wait`.
 
-## Problema real encontrado: planificación y copias
+## Real problem found: scheduling and copies
 
-Mediciones físicas con el kernel #6, conservadas en `out/real-bins/board.log`:
+Physical measurements with kernel #6, kept in `out/real-bins/board.log`:
 
-| Prueba | Política normal | SCHED_FIFO prioridad 1 (diagnóstico) |
+| Test | Normal policy | SCHED_FIFO priority 1 (diagnostic) |
 |---|---:|---:|
-| Diez subshells `( : )` | 0,88 s | No medido |
-| `x=$(printf x \| cat)` y comprobación | 63,77 s; 60,17 s en kernel | 0,28 s |
-| Batería Dash completa | Completó, lenta; sin medición `time` completa | 1,37 s |
-| Batería Make completa | Completó, lenta; sin medición `time` completa | 2,18 s |
+| Ten subshells `( : )` | 0.88 s | Not measured |
+| `x=$(printf x \| cat)` and check | 63.77 s; 60.17 s in the kernel | 0.28 s |
+| Complete Dash battery | Completed, slow; no complete `time` measurement | 1.37 s |
+| Complete Make battery | Completed, slow; no complete `time` measurement | 2.18 s |
 
-La comparación señala la interacción del planificador con las copias de
-bancos; no demuestra por sí sola cada detalle de la causa. El kernel tiene
-un slice base de 0,75 ms, mientras copiar bancos puede superar ese tiempo.
-La prueba con FIFO no modifica permanentemente la política de la shell ni
-de otros servicios. No se recomienda FIFO como solución: puede retrasar
-otros procesos. Se observó `RT throttling activated`, sin Oops ni panic.
+The comparison points to the interaction of the scheduler with the bank
+copies; by itself it does not prove every detail of the cause. The kernel has
+a base slice of 0.75 ms, while copying banks can exceed that time.
+The FIFO test does not permanently change the policy of the shell or
+of other services. FIFO is not recommended as a solution: it can delay
+other processes. `RT throttling activated` was seen, without Oops or panic.
 
-Se preparó `scheduler.patch`: slice de al menos 50 ms sólo para entidades
-de tareas con bancos activos, en la planificación justa normal. No cambia
-la prioridad a tiempo real; las tareas sin bancos conservan su slice.
-**Este ajuste ya fue flasheado y probado en la placa.** El primer intento
-fue rechazado por el revisor automático; se continuó únicamente después
-de que el usuario habilitó más acceso y autorizó nuevamente el flasheo.
-Posible coste: mayor latencia entre tareas CPU-bound con bancos.
+`scheduler.patch` was prepared: a slice of at least 50 ms only for entities
+of tasks with active banks, in normal fair scheduling. It does not change
+the priority to real time; tasks without banks keep their slice.
+**This adjustment has already been flashed and tested on the board.** The first attempt
+was rejected by the automatic reviewer; work continued only after
+the user enabled more access and authorized the flashing again.
+Possible cost: higher latency between CPU-bound tasks with banks.
 
-La compilación local terminó correctamente: kernel `#7`, imagen de
+The local build finished correctly: kernel `#7`, image of
 3432520 bytes, SHA256
 `be8ee4b2b104e79a6570a9fb4efc828e772466c0cec28a7bcea4930ef33681f7`.
-Archivo: `out/real-bins/xipImage-fork-slice`. Los dos parches coinciden con
-el árbol compilado (aplicación inversa en seco comprobada). Se escribió en
-`0x140000` y esptool verificó el contenido; `uname` confirmó #7. Rootfs,
-bootloader y particiones de datos no se reescribieron en ese paso.
+File: `out/real-bins/xipImage-fork-slice`. The two patches match
+the compiled tree (reverse application checked with a dry run). It was written at
+`0x140000` and esptool verified the content; `uname` confirmed #7. Rootfs,
+bootloader and data partitions were not rewritten in that step.
 
-Al cerrar la consola de la sesión inicial (#6): `tainted=0`, uptime 782,69 s, sin reinicio durante las
-pruebas. Tras las baterías FIFO: 1608 KiB libres, 1036 KiB de buffers/caché.
-No es una prueba exhaustiva de ausencia de fugas. COM se cerró normalmente.
+When the console of the initial session (#6) was closed: `tainted=0`, uptime 782.69 s, no reboot during the
+tests. After the FIFO batteries: 1608 KiB free, 1036 KiB of buffers/cache.
+It is not an exhaustive test for the absence of leaks. COM was closed normally.
 
-## Reproducir
+## Reproducing
 
 ```sh
 bash experiments/mmu-poc/fork/real/fetch.sh
 bash experiments/mmu-poc/fork/real/build.sh
 bash experiments/mmu-poc/fork/real/make-image.sh
-# Construir el kernel con el ajuste de planificación probado
+# Build the kernel with the tested scheduling adjustment
 bash experiments/mmu-poc/fork/real/build-kernel-slice.sh
 ```
 
-La descarga Dash vino del archivo oficial de Debian porque el servidor del
-autor no respondió. SHA512 contrastado con `package/dash/dash.hash` del
-Buildroot local. Make vino de `ftp.gnu.org`; MD5 coincidió con el anuncio
-oficial de 4.4.1. `sources.sha256` fija ambos tarballs para repetir el build.
-Fuentes: [Dash original en Debian](https://deb.debian.org/debian/pool/main/d/dash/),
+The Dash download came from Debian's official archive because the author's
+server did not respond. SHA512 compared with `package/dash/dash.hash` of the
+local Buildroot. Make came from `ftp.gnu.org`; the MD5 matched the official
+announcement of 4.4.1. `sources.sha256` pins both tarballs to repeat the build.
+Sources: [original Dash at Debian](https://deb.debian.org/debian/pool/main/d/dash/),
 [GNU Make](https://ftp.gnu.org/gnu/make/),
-[anuncio de Make 4.4.1](https://lists.gnu.org/archive/html/info-gnu/2023-02/msg00011.html).
+[announcement of Make 4.4.1](https://lists.gnu.org/archive/html/info-gnu/2023-02/msg00011.html).
 
-Se desactivaron Guile, traducciones y carga de plugins de Make. No hay
-compilador C nuevo en la placa: Make puede ejecutar recetas y organizar
-dependencias, pero no implica poder compilar C allí sin un compilador.
+Guile, translations and plugin loading were disabled in Make. There is no
+new C compiler on the board: Make can run recipes and organize
+dependencies, but that does not imply being able to compile C there without a compiler.
 
-## Imagen instalada
+## Installed image
 
-`out/rootfs-real.cramfs`: 7507968 bytes; quedan 356352 bytes en la partición
-de 7,5 MiB. Incluye ambos programas, tests, licencias y los experimentos
-previos. esptool verificó el hash al escribir; kernel/bootloader intactos.
+`out/rootfs-real.cramfs`: 7507968 bytes; 356352 bytes are left in the 7.5 MiB
+partition. It includes both programs, tests, licenses and the previous
+experiments. esptool verified the hash when writing; kernel/bootloader intact.
 
 SHA256:
 
@@ -129,47 +129,47 @@ SHA256:
 a47760aa2f4b35b1c9dd10f2bfa103445796c2e77cbc578496e6fbb79868f81d  make
 ```
 
-## Validación física del kernel #7 (planificación normal)
+## Physical validation of kernel #7 (normal scheduling)
 
-Registro completo: `out/real-bins/board-slice.log`. La shell y la prueba
-CPU-bound reportaron `SCHED_OTHER`, prioridad 0. Ningún programa de esta
-sesión fue elevado a SCHED_FIFO. No se detectó `RT throttling` en dmesg.
+Complete log: `out/real-bins/board-slice.log`. The shell and the CPU-bound
+test reported `SCHED_OTHER`, priority 0. No program of this
+session was raised to SCHED_FIFO. No `RT throttling` was found in dmesg.
 
-| Prueba | Cuatro ejecuciones (segundos reales) |
+| Test | Four runs (real seconds) |
 |---|---|
-| Tubería mínima y comprobación del resultado | 0,29 / 0,41 / 0,29 / 0,30 |
-| Batería Dash, seis grupos | 2,05 / 1,64 / 1,68 / 1,83 |
-| Batería Make, cuatro grupos, incluye `-j2` | 2,53 / 2,80 / 2,91 / 2,39 |
+| Minimal pipeline and check of the result | 0.29 / 0.41 / 0.29 / 0.30 |
+| Dash battery, six groups | 2.05 / 1.64 / 1.68 / 1.83 |
+| Make battery, four groups, includes `-j2` | 2.53 / 2.80 / 2.91 / 2.39 |
 
-Las ocho baterías completas y las cuatro tuberías finalizaron con estado
-0. La tubería que antes registró 63,77 s ya no reprodujo esa demora en estas
-cuatro repeticiones. Son muestras cortas, no garantías de latencia máxima.
+The eight complete batteries and the four pipelines ended with status
+0. The pipeline that earlier took 63.77 s no longer showed that delay in these
+four repetitions. They are short samples, not guarantees of maximum latency.
 
-Regresiones aprobadas en el mismo arranque:
+Regressions passed on the same boot:
 
-- `/usr/bin/fork-test` y `/usr/bin/fork-test-dynamic`: 5/5 cada uno,
-  incluyendo fork anidado, exec, pipes, señales y liberación repetida.
-- MMU A/B/A/B y payload multipágina `pages.elf 17` → 20890617.
-- Self-test de MicroPython y prueba de heap de 128 KiB de `mmu-tools`.
-- Wi-Fi: escaneo de `espsta0` devolvió 7 BSS.
-- Dos hijos CPU-bound completaron 1500 iteraciones cada uno: 8,24 s total.
-  Ambos conservaron contadores propios y se recogieron con `wait`.
-- Hijo en bucle ocupado terminado por SIGTERM: estado 143; operación
-  completa, que incluye `sleep 0.2`, en 0,54 s.
-- SHA256 de Dash y Make leído en la placa coincide con los binarios locales.
+- `/usr/bin/fork-test` and `/usr/bin/fork-test-dynamic`: 5/5 each,
+  including nested fork, exec, pipes, signals and repeated freeing.
+- MMU A/B/A/B and multi-page payload `pages.elf 17` → 20890617.
+- MicroPython self-test and the 128 KiB heap test of `mmu-tools`.
+- Wi-Fi: a scan on `espsta0` returned 7 BSS.
+- Two CPU-bound children completed 1500 iterations each: 8.24 s total.
+  Both kept their own counters and were reaped with `wait`.
+- Child in a busy loop ended by SIGTERM: status 143; the complete
+  operation, which includes `sleep 0.2`, in 0.54 s.
+- The SHA256 of Dash and Make read on the board matches the local binaries.
 
-Incidencia del test registrada, no ocultarla: las primeras llamadas a
-`fork-test` y `fork-test-dynamic` sin ruta absoluta fallaron únicamente en
-su auto-exec (`execl(argv[0], ...)`, que no busca en PATH). Se repitieron con
-`/usr/bin/…` y pasaron. La versión instalada del test requiere esas rutas;
-no se reescribió el rootfs para corregir la comodidad de invocación.
+Test incident on record, not to be hidden: the first calls of
+`fork-test` and `fork-test-dynamic` without an absolute path failed only in
+their self-exec (`execl(argv[0], ...)`, which does not search PATH). They were repeated with
+`/usr/bin/…` and passed. The installed version of the test needs those paths;
+the rootfs was not rewritten to fix this convenience.
 
-Estado final medido: `tainted=0`, sin WARNING/Oops/BUG/OOM/panic en dmesg;
-uptime 185,35 s, frente a unos 15 s al iniciar pruebas, sin reinicios.
-RAM libre 1800 → 1012 KiB; buffers/caché 704 → 1652 KiB. Se crearon archivos
-temporales de pruebas y crecieron las cachés; esto no demuestra una fuga
-ni su ausencia. La memoria disponible final reportada fue 1160 KiB.
+Final measured state: `tainted=0`, no WARNING/Oops/BUG/OOM/panic in dmesg;
+uptime 185.35 s, against about 15 s at the start of the tests, without reboots.
+Free RAM 1800 → 1012 KiB; buffers/cache 704 → 1652 KiB. Temporary test
+files were created and the caches grew; this shows neither a leak
+nor its absence. The final available memory reported was 1160 KiB.
 
-Pendiente: medir latencia y presión de RAM con cargas mayores; ampliar los
-límites del backend y probar más programas. Nada de esto equivale aún a
-soporte de Neovim, fork multihilo o protección completa de memoria.
+Open: measure latency and RAM pressure with larger loads; raise the
+limits of the backend and test more programs. None of this yet amounts to
+support for Neovim, multithreaded fork or complete memory protection.
