@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:00:00 +0100
+Subject: [PATCH] input: goodix: look at both addresses
+
+A node for each address worked, but the one without a chip put errors into
+the messages of the start and took half a second.
+---
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -55,8 +55,7 @@
+ 		};
+ 
+ 		/*
+-		 * GT911. The level of its interrupt pin at power-on decides
+-		 * on the address, the other one just does not answer.
++		 * GT911, can also be at 0x14: the driver looks there too.
+ 		 * Portrait panel: x = raw y, y = 239 - raw x.
+ 		 */
+ 		touchscreen@5d {
+@@ -65,15 +64,6 @@
+ 			interrupt-parent = <&gpio0>;
+ 			interrupts = <16 IRQ_TYPE_EDGE_RISING>;
+ 			touchscreen-inverted-x;
+-			touchscreen-swapped-x-y;
+-		};
+-
+-		touchscreen@14 {
+-			compatible = "goodix,gt911";
+-			reg = <0x14>;
+-			interrupt-parent = <&gpio0>;
+-			interrupts = <16 IRQ_TYPE_EDGE_RISING>;
+-			touchscreen-inverted-x;
+ 			touchscreen-swapped-x-y;
+ 		};
+ 	};
+--- a/drivers/input/touchscreen/goodix.c
++++ b/drivers/input/touchscreen/goodix.c
+@@ -1306,6 +1306,26 @@
+ 	regulator_disable(ts->avdd28);
+ }
+ 
++/*
++ * The level of the interrupt line at power-on decides between two addresses.
++ * Without a reset line it cannot be chosen, so look where the chip is.
++ */
++static void goodix_find_address(struct i2c_client *client)
++{
++	static const u16 addresses[] = { 0x5d, 0x14 };
++	u8 reg[2] = { GOODIX_REG_ID >> 8, GOODIX_REG_ID & 0xff };
++	struct i2c_msg msg = { .len = sizeof(reg), .buf = reg };
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(addresses); i++) {
++		msg.addr = addresses[i];
++		if (i2c_transfer(client->adapter, &msg, 1) == 1) {
++			client->addr = addresses[i];
++			return;
++		}
++	}
++}
++
+ static int goodix_ts_probe(struct i2c_client *client)
+ {
+ 	struct goodix_ts_data *ts;
+@@ -1363,6 +1383,9 @@
+ 			return error;
+ 	}
+ 
++	if (!ts->gpiod_rst && ts->irq_pin_access_method == IRQ_PIN_ACCESS_NONE)
++		goodix_find_address(client);
++
+ 	error = goodix_i2c_test(client);
+ 	if (error) {
+ 		if (!ts->reset_controller_at_probe &&
