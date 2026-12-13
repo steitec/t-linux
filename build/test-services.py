@@ -559,7 +559,7 @@ class VersionTests(unittest.TestCase):
         self.assertRegex(version, r'^\d+\.\d+\.\d+$')
         picture = (OVERLAY / 'usr/share/t-linux/issue').read_text()
         self.assertTrue(picture.splitlines()[0].endswith(f'T-Linux {version}'))
-        newest = re.search(r'^## (\S+)', (ROOT / 'CHANGELOG.md').read_text(), re.M)
+        newest = re.search(r'^## (\d\S*)', (ROOT / 'CHANGELOG.md').read_text(), re.M)
         self.assertEqual(newest[1], version)
         self.assertIn(f'badge/version-{version}-', (ROOT / 'README.md').read_text())
 

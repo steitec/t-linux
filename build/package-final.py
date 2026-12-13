@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from check_long_loops import check as long_loops
+
 work = Path(sys.argv[1]).resolve(strict=True)
 if work != Path('/work'):
     raise SystemExit('Run inside the isolated build container')
@@ -103,6 +105,8 @@ with tempfile.TemporaryDirectory(prefix='final-rootfs-', dir=work) as directory:
     keys = sorted(str(path.relative_to(tree))
                   for path in tree.glob('etc/dropbear/*_host_key'))
     assert not keys, 'image carries dropbear private host keys: %s' % keys
+    loops = long_loops(tree)
+    assert not loops, 'hardware loops over 256 bytes run only once: %s' % loops
     # A zero PT_GNU_STACK means the program runs on kernel.default_stack_size,
     # and on NOMMU that allocation has no guard page, so an overflow is silent
     # corruption rather than a SIGSEGV. Record which programs rely on it --

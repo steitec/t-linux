@@ -129,6 +129,9 @@ jobs:
       - name: Kernel config guard tests
         run: python3 build/test-kernel-config.py
 
+      - name: Long hardware loop tests
+        run: python3 build/test-long-loops.py
+
       - name: Kept-configuration tests
         run: python3 build/test-keepconfig.py
 

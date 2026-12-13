@@ -481,6 +481,16 @@ that one directory match `new-files/` exactly.
    twenty factory boots with the swap on, 20 clean, latch never fired,
    `ForkSwitchMax` 13.8-14.3 ms in every round. It is the default now.
    [`build/verification/2026-09-14-swap.md`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-14-swap.md).
+17. **Toolchain, incident 17**: curl hung on every site with an RSA certificate,
+   GitHub Pages among them, and `-m` did not stop it. It was computing, not
+   waiting: `mpi_mul_hlp()` of mbedTLS multiplied only the first 16 words. The
+   body of that loop is longer than the 256 bytes a hardware loop can span; the
+   assembler then writes the end to `LEND` itself, as a link-time address, which
+   is wrong in a shared library. The loop runs once and nothing complains.
+   Elliptic curves use fewer words, so github.com worked. The loop is left out
+   for FDPIC in `package-patches/mbedtls/`, and `build/check_long_loops.py`
+   refuses an image that has such a loop anywhere. Use it on every program that
+   is built for the T-Deck.
 
 ## What's here
 
@@ -511,6 +521,7 @@ that one directory match `new-files/` exactly.
   own for that package. BusyBox gets private home directories and a separate
   environment per cron job; dropbear gets `-n`, which turns public key logins
   off for `remote-login auth password`, since dropbear has no switch for it.
+  mbedTLS gets multiplication without a loop that is too long (incident 17).
   `linux/linux.hash` pins the kernel.org tarball.
 - `patches/02-firmware-network-adapter.patch` — every change to the ESP32
   firmware (`esp-hosted/esp_hosted_ng/esp/esp_driver/network_adapter/`): the

@@ -1,0 +1,31 @@
+bignum: no 16 word block on Xtensa FDPIC
+
+The body of that loop is longer than the 256 bytes a hardware loop can span.
+The assembler then writes the end of the loop to LEND itself, as a link-time
+address. In position independent code that is wrong, the loop runs only once and
+every product of more than 16 words is wrong. RSA then never finishes: curl hung
+on each site with an RSA certificate. The loop over 8 words fits.
+
+--- a/library/bignum.c
++++ b/library/bignum.c
+@@ -1431,6 +1431,12 @@
+             MULADDC_STOP
+     }
+ #else /* MULADDC_HUIT */
++/*
++ * This body is longer than the 256 bytes a Xtensa "loop" can span. The
++ * assembler then writes the end of the loop to LEND as a link-time address,
++ * which is wrong in position independent code: the loop runs only once.
++ */
++#if !(defined(__XTENSA__) && defined(__FDPIC__))
+     for (; i >= 16; i -= 16) {
+         MULADDC_INIT
+         MULADDC_CORE   MULADDC_CORE
+@@ -1444,6 +1450,7 @@
+         MULADDC_CORE   MULADDC_CORE
+             MULADDC_STOP
+     }
++#endif
+ 
+     for (; i >= 8; i -= 8) {
+         MULADDC_INIT
