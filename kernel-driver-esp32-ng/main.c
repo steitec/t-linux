@@ -343,7 +343,9 @@ int process_event_esp_bootup(struct esp_adapter *adapter, u8 *evt_buf, u8 len)
 
 static int esp_open(struct net_device *ndev)
 {
-	return 0;
+	struct esp_wifi_device *priv = netdev_priv(ndev);
+
+	return priv->radio_off ? -ERFKILL : 0;
 }
 
 static int esp_stop(struct net_device *ndev)
@@ -454,6 +456,55 @@ static int esp_hard_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 	return process_tx_packet(skb);
 }
 
+/*
+ * 0 switches WiFi and BLE off on the other core. Not tied to the interface:
+ * the setup over BLE takes that down while it changes the network.
+ */
+static ssize_t radio_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t count)
+{
+	struct net_device *ndev = to_net_dev(dev);
+	struct esp_wifi_device *priv = netdev_priv(ndev);
+	bool on;
+	int ret;
+
+	ret = kstrtobool(buf, &on);
+	if (ret)
+		return ret;
+
+	/* not rtnl_lock(): removing the interface waits for us with it held */
+	if (!rtnl_trylock())
+		return restart_syscall();
+	if (on == priv->radio_off) {
+		if (!on)
+			dev_close(ndev);
+		ret = on ? cmd_init_interface(priv) : cmd_deinit_interface(priv);
+		if (!ret)
+			priv->radio_off = !on;
+	}
+	rtnl_unlock();
+
+	return ret ? ret : count;
+}
+
+static ssize_t radio_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
+{
+	struct esp_wifi_device *priv = netdev_priv(to_net_dev(dev));
+
+	return sysfs_emit(buf, "%d\n", !priv->radio_off);
+}
+static DEVICE_ATTR_RW(radio);
+
+static struct attribute *esp_netdev_attrs[] = {
+	&dev_attr_radio.attr,
+	NULL
+};
+
+static const struct attribute_group esp_netdev_group = {
+	.attrs = esp_netdev_attrs,
+};
+
 static const struct net_device_ops esp_netdev_ops = {
 	.ndo_open = esp_open,
 	.ndo_stop = esp_stop,
@@ -468,6 +519,7 @@ static const struct net_device_ops esp_netdev_ops = {
 void esp_init_priv(struct net_device *ndev)
 {
 	ndev->netdev_ops = &esp_netdev_ops;
+	ndev->sysfs_groups[0] = &esp_netdev_group;
 	ndev->needed_headroom = roundup(sizeof(struct esp_payload_header) +
 			INTERFACE_HEADER_PADDING, 4);
 }

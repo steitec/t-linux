@@ -151,6 +151,7 @@ struct esp_wifi_device {
 	uint8_t                 waiting_for_scan_done;
 
 	uint8_t                 link_state;
+	bool                    radio_off;
 
 	volatile uint8_t        stop_data;
 	volatile uint8_t        port_open;

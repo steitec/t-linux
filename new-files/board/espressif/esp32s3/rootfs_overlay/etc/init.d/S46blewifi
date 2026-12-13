@@ -12,6 +12,7 @@ case "$1" in
 start)
 	[ -e /dev/esp-ble ] || exit 0
 	[ -e /etc/ble-prov/never ] && exit 0
+	[ -e /etc/wifi-off ] && exit 0
 	if [ ! -e /etc/ble-prov/always ] && [ -s /etc/wpa_supplicant.conf ]; then
 		echo 'BLE WiFi setup: not started (wifi already configured; ble-prov on to force)'
 		exit 0

@@ -1,6 +1,8 @@
 #!/bin/sh
 
 LOG=/var/log/network.log
+RADIO=/sys/class/net/espsta0/radio
+OFF=/etc/wifi-off
 
 mkdir -p /run/network /run/log
 
@@ -8,6 +10,12 @@ case "$1" in
   start)
 	printf "Starting network (background): "
 	touch "$LOG" 2>/dev/null || LOG=/dev/null
+	if [ -e "$OFF" ]; then
+		/sbin/ifup lo >"$LOG" 2>&1
+		echo 0 > "$RADIO"
+		echo "OK, WiFi is off (wifi on)"
+		exit 0
+	fi
 	/sbin/ifup -a >"$LOG" 2>&1 &
 	echo "OK"
 	;;

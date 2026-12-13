@@ -3,6 +3,9 @@
 IFACE=espsta0
 CONF=/etc/wpa_supplicant.conf
 WPALOG=/run/wpa_supplicant.log
+RADIO=/sys/class/net/$IFACE/radio
+OFF=/etc/wifi-off	# kept off over a restart, see S40network
+BLESETUP=/etc/init.d/S46blewifi
 CONNECT_WAIT=${CONNECT_WAIT:-20}
 TAB=$(printf '\t')
 NL=$(printf '\nx'); NL=${NL%x}
@@ -213,7 +216,59 @@ interactive() {
 	fi
 }
 
+radio_on() {
+	[ "$(cat "$RADIO" 2>/dev/null)" != 0 ]
+}
+
+need_radio() {
+	radio_on && return 0
+	echo "WiFi is off. Switch it on with: wifi on" >&2
+	return 1
+}
+
+need_root() {
+	[ "$(id -u)" = 0 ] && return 0
+	echo "wifi: must be run as root" >&2
+	return 1
+}
+
+# Unlike disconnect this stops the radio, with the Bluetooth of the setup.
+switch_off() {
+	need_root || return 1
+	: > "$OFF"
+	"$BLESETUP" stop >/dev/null 2>&1
+	link_down
+	if ! echo 0 > "$RADIO"; then
+		echo "wifi: the radio does not answer" >&2
+		return 1
+	fi
+	echo "WiFi and Bluetooth are off, also after a restart. Back with: wifi on"
+}
+
+switch_on() {
+	need_root || return 1
+	rm -f "$OFF"
+	if radio_on && [ -n "$(current_ip)" ]; then
+		echo "WiFi is on already."
+		return 0
+	fi
+	if ! echo 1 > "$RADIO"; then
+		echo "wifi: the radio does not answer" >&2
+		return 1
+	fi
+	"$BLESETUP" start >/dev/null 2>&1
+	if [ ! -s "$CONF" ]; then
+		echo "WiFi is on. Pick a network with: wifi"
+		return 0
+	fi
+	apply_conf "$(sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' "$CONF" | head -n 1)"
+}
+
 status() {
+	if ! radio_on; then
+		echo "WiFi is off. Switch it on with: wifi on"
+		return 0
+	fi
 	if iw dev "$IFACE" link 2>/dev/null | grep -q "Connected to"; then
 		iw dev "$IFACE" link 2>/dev/null | grep -E "Connected to|SSID|signal"
 	else
@@ -234,6 +289,8 @@ usage: wifi [command]
   wifi connect "SSID" PW  join a WPA2 network
   wifi status             show the association and the IP address
   wifi disconnect         bring the STA link down
+  wifi off                switch the radio off, WiFi and Bluetooth, to save power
+  wifi on                 switch it on and rejoin the chosen network
 
 The chosen network is stored in /etc/wpa_supplicant.conf (mode 600) and is
 rejoined on every boot. Progress is logged to /var/log/network.log.
@@ -244,8 +301,9 @@ EOF
 [ "${1:-}" = __define_only__ ] && return 0 2>/dev/null
 
 case "${1:-}" in
-"")             interactive ;;
+"")             need_radio && interactive ;;
 scan|list)
+	need_radio || exit 1
 	# --tsv is the machine-readable form: signal, OPEN or SEC, then the SSID,
 	# separated by tabs. ble-wifi-setup reads that instead of re-parsing the
 	# column layout below, where an SSID with two spaces in it loses one.
@@ -255,9 +313,11 @@ scan|list)
 		scan_list | awk -F"$TAB" '{printf "  %5s  %-6s  %s\n", $1, ($2=="OPEN"?"open":"lock"), $3}'
 	fi
 	;;
-connect)        shift; connect "$@" ;;
+connect)        shift; need_radio && connect "$@" ;;
 status)         status ;;
-disconnect|off) link_down; echo "STA link down." ;;
+disconnect)     link_down; echo "STA link down." ;;
+off)            switch_off ;;
+on)             switch_on ;;
 -h|--help|help) usage ;;
-*)              echo "usage: wifi [scan|connect \"SSID\" [pass]|status|disconnect]" >&2; exit 1 ;;
+*)              echo "usage: wifi [scan|connect \"SSID\" [pass]|status|disconnect|on|off]" >&2; exit 1 ;;
 esac

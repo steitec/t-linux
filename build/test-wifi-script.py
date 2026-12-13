@@ -109,6 +109,56 @@ iw() {{
         self.assertIn('killall -q wpa_supplicant', calls.read_text())
         self.assertFalse((self.dir / 'raw').exists())
 
+    def switch(self, call, radio, ip_out='', rc=0):
+        (self.dir / 'radio').write_text(radio + '\n')
+        calls = self.dir / 'calls'
+        fakes = f'''
+RADIO={self.dir}/radio; OFF={self.dir}/wifi-off; WPALOG={self.dir}/wpa.log; CONNECT_WAIT=2
+blesetup() {{ echo "ble $*" >> {calls}; }}; BLESETUP=blesetup
+ifup() {{ echo ifup >> {calls}; }}
+ifdown() {{ echo ifdown >> {calls}; }}
+killall() {{ :; }}
+id() {{ echo 0; }}
+sleep() {{ :; }}
+ip() {{ printf '%s' "{ip_out}"; }}
+'''
+        r = self.run_function(fakes + call + '; echo rc=$?')
+        self.assertIn(f'rc={rc}', r.stdout, r.stderr)
+        return r, (self.dir / 'radio').read_text().strip(), calls.read_text() if calls.exists() else ''
+
+    def test_off_stops_the_radio_and_is_remembered(self):
+        _, radio, calls = self.switch('switch_off', '1')
+        self.assertEqual(radio, '0')
+        self.assertIn('ifdown', calls)
+        self.assertIn('ble stop', calls)
+        self.assertTrue((self.dir / 'wifi-off').exists())
+
+    def test_on_rejoins_the_chosen_network(self):
+        self.conf.write_text('network={\n\tssid="My Home"\n\tkey_mgmt=NONE\n}\n')
+        (self.dir / 'wifi-off').touch()
+        r, radio, calls = self.switch('switch_on', '0', rc=3)
+        self.assertEqual(radio, '1')
+        self.assertIn("'My Home'", r.stdout)
+        self.assertIn('ifup', calls)
+        self.assertFalse((self.dir / 'wifi-off').exists())
+
+    def test_on_without_a_network_says_what_to_do(self):
+        r, radio, calls = self.switch('switch_on', '0')
+        self.assertEqual(radio, '1')
+        self.assertIn('Pick a network', r.stdout)
+        self.assertNotIn('ifup', calls)
+
+    def test_on_leaves_a_working_connection_alone(self):
+        r, _, calls = self.switch('switch_on', '1', '    inet 192.168.1.86/24 scope global\n')
+        self.assertIn('already', r.stdout)
+        self.assertEqual(calls, '')
+
+    def test_commands_say_that_it_is_off(self):
+        r, _, _ = self.switch('need_radio', '0', rc=1)
+        self.assertIn('wifi on', r.stderr)
+        r, _, _ = self.switch('status', '0')
+        self.assertIn('WiFi is off', r.stdout)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

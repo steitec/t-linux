@@ -144,10 +144,10 @@ index e7f35ad..ae920d3 100644
  }
 diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/ble_prov.c b/esp_hosted_ng/esp/esp_driver/network_adapter/main/ble_prov.c
 new file mode 100644
-index 0000000..9659b15
+index 0000000..84f9105
 --- /dev/null
 +++ b/esp_hosted_ng/esp/esp_driver/network_adapter/main/ble_prov.c
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,300 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +#include "sdkconfig.h"
@@ -191,6 +191,7 @@ index 0000000..9659b15
 +static uint8_t own_addr_type;
 +static uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
 +static uint16_t tx_val_handle;
++static bool running;
 +
 +static void start_advertising(void);
 +
@@ -392,9 +393,13 @@ index 0000000..9659b15
 +	nimble_port_freertos_deinit();
 +}
 +
++/* Does nothing when it is running already. */
 +esp_err_t ble_prov_init(void)
 +{
 +	int rc;
++
++	if (running)
++		return ESP_OK;
 +
 +	rc = nimble_port_init();
 +	if (rc != ESP_OK) {
@@ -420,16 +425,42 @@ index 0000000..9659b15
 +	(void)rc;
 +
 +	nimble_port_freertos_init(host_task);
++	running = true;
 +
 +	return ESP_OK;
 +}
 +
++/* The controller too: it has no modem sleep and keeps the radio powered. */
++void ble_prov_stop(void)
++{
++	if (!running)
++		return;
++
++	if (nimble_port_stop() != ESP_OK) {
++		ESP_LOGE(TAG, "BLE does not stop");
++		return;
++	}
++	running = false;
++	conn_handle = BLE_HS_CONN_HANDLE_NONE;
++	ble_npl_callout_deinit(&adv_watchdog);
++	if (nimble_port_deinit() != ESP_OK)
++		ESP_LOGE(TAG, "BLE controller does not stop");
++}
++
 +#endif
 diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/cmd.c b/esp_hosted_ng/esp/esp_driver/network_adapter/main/cmd.c
-index 68001e1..0d90181 100644
+index 68001e1..9891da4 100644
 --- a/esp_hosted_ng/esp/esp_driver/network_adapter/main/cmd.c
 +++ b/esp_hosted_ng/esp/esp_driver/network_adapter/main/cmd.c
-@@ -71,6 +71,8 @@ int esp_wifi_register_wpa_cb_internal(struct wpa_funcs *cb);
+@@ -20,6 +20,7 @@
+ #include "esp_log.h"
+ #include "interface.h"
+ #include "esp.h"
++#include "ble_prov.h"
+ #include "cmd.h"
+ #include "adapter.h"
+ #include "endian.h"
+@@ -71,6 +72,8 @@ int esp_wifi_register_wpa_cb_internal(struct wpa_funcs *cb);
  int esp_wifi_unregister_wpa_cb_internal(void);
  extern esp_err_t wlan_sta_rx_callback(void *buffer, uint16_t len, void *eb);
  
@@ -438,7 +469,7 @@ index 68001e1..0d90181 100644
  extern int wpa_parse_wpa_ie(const u8 *wpa_ie, size_t wpa_ie_len, wifi_wpa_ie_t *data);
  static inline void WPA_PUT_LE16(u8 *a, u16 val)
  {
-@@ -691,6 +693,7 @@ esp_err_t initialise_wifi(void)
+@@ -691,6 +694,7 @@ esp_err_t initialise_wifi(void)
  	wpa_cb.wpa3_parse_sae_msg = rx_sae_msg;
  	wpa_cb.wpa_config_done = config_done;
  	wpa_cb.wpa_config_parse_string  = wpa_config_parse_string;
@@ -446,6 +477,57 @@ index 68001e1..0d90181 100644
  
  	esp_wifi_register_wpa_cb_internal(&wpa_cb);
  
+@@ -1389,6 +1393,13 @@ int process_deinit_interface(uint8_t if_type, uint8_t *payload, uint16_t payload
+ 	}
+ 	esp_wifi_scan_stop();
+ 	esp_wifi_stop();
++	station_connected = 0;
++	association_ongoing = 0;
++	/* or the next CMD_INIT_INTERFACE would not start it again */
++	sta_init_flag = 0;
++#ifdef CONFIG_BT_ENABLED
++	ble_prov_stop();
++#endif
+ 
+ 	buf_handle.if_type = if_type;
+ 	buf_handle.if_num = 0;
+@@ -1432,16 +1443,20 @@ int process_init_interface(uint8_t if_type, uint8_t *payload, uint16_t payload_l
+ 	interface_buffer_handle_t buf_handle = {0};
+ 	esp_err_t ret = ESP_OK;
+ 	wifi_mode_t mode = 0;
++	static bool events_registered;
+ 
+ 	if (!sta_init_flag) {
+ 
+ 		/* Register to get events from wifi driver */
+-		ESP_ERROR_CHECK(esp_event_loop_create_default());
+-		ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
+-					ESP_EVENT_ANY_ID,
+-					&wifi_event_handler,
+-					NULL,
+-					&instance_any_id));
++		if (!events_registered) {
++			ESP_ERROR_CHECK(esp_event_loop_create_default());
++			ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
++						ESP_EVENT_ANY_ID,
++						&wifi_event_handler,
++						NULL,
++						&instance_any_id));
++			events_registered = true;
++		}
+ 
+ 		ret = esp_wifi_get_mode(&mode);
+ 		if (ret) {
+@@ -1467,6 +1482,9 @@ int process_init_interface(uint8_t if_type, uint8_t *payload, uint16_t payload_l
+ 			goto DONE;
+ 		}
+ 	}
++#ifdef CONFIG_BT_ENABLED
++	ble_prov_init();
++#endif
+ 
+ 	buf_handle.if_type = if_type;
+ 	buf_handle.if_num = 0;
 diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/adapter.h b/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/adapter.h
 index ed95897..860c42e 100644
 --- a/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/adapter.h
@@ -460,10 +542,10 @@ index ed95897..860c42e 100644
  
 diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/ble_prov.h b/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/ble_prov.h
 new file mode 100644
-index 0000000..1dd3f92
+index 0000000..fc0bda1
 --- /dev/null
 +++ b/esp_hosted_ng/esp/esp_driver/network_adapter/main/include/ble_prov.h
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +// SPDX-License-Identifier: Apache-2.0
 +
 +#ifndef __BLE_PROV_H__
@@ -473,6 +555,7 @@ index 0000000..1dd3f92
 +#include "esp_err.h"
 +
 +esp_err_t ble_prov_init(void);
++void ble_prov_stop(void);
 +
 +int ble_prov_send(const char *data, int len);
 +
@@ -481,6 +564,47 @@ index 0000000..1dd3f92
 +void ble_prov_from_linux(const uint8_t *payload, uint16_t len);
 +
 +#endif
+diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c b/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
+index 5daf013..f9d0ad2 100644
+--- a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
++++ b/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
+@@ -4,6 +4,7 @@
+ #include <string.h>
+ #include "esp.h"
+ #include "esp_flash.h"
++#include "esp32s3/rom/cache.h"
+ #include "interface.h"
+ #include "endian.h"
+ #include "soc/periph_defs.h"
+@@ -38,6 +39,18 @@ struct esp32_ipc_flash_cmd {
+ 
+ extern int g_spi_flash_skip_ipc;
+ 
++/* The flash is identity-mapped for Linux at this base (see linux_boot.c). */
++#define LINUX_FLASH_VADDR_BASE	0x42000000
++
++/* One flash cache serves both cores, and ESP-IDF's post-write invalidation
++ * skips pages its MMU accounting does not know -- which is every partition
++ * Linux mapped for itself. Invalidate the written range unconditionally;
++ * the ROM call takes a virtual address and does not ask who mapped it. */
++static void linux_flash_invalidate(uint32_t addr, uint32_t size)
++{
++	Cache_Invalidate_Addr(LINUX_FLASH_VADDR_BASE + addr, size);
++}
++
+ static void esp_flash_rx(void *p, void *data)
+ {
+ 	if (!data) {
+@@ -70,6 +83,9 @@ static void esp_flash_rx(void *p, void *data)
+ 			break;
+ 		}
+ 		g_spi_flash_skip_ipc = 0;
++		if (cmd->code == ESP_IPC_FLASH_CMD_ERASE ||
++		    cmd->code == ESP_IPC_FLASH_CMD_WRITE)
++			linux_flash_invalidate(cmd->addr, cmd->size);
+ 		cmd->result = (ret == ESP_OK) ? 0 : 1;
+ 		cmd->local_state = ESP32_IPC_FLASH_STATE_DONE;
+ 	}
 diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_ll_esp32s3.c b/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_ll_esp32s3.c
 index e19c62a..09905e8 100644
 --- a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_ll_esp32s3.c
@@ -518,43 +642,3 @@ index 57f5958..97a07bd 100644
  CONFIG_MBEDTLS_MPI_USE_INTERRUPT=y
  CONFIG_MBEDTLS_HARDWARE_SHA=y
  CONFIG_MBEDTLS_ROM_MD5=y
-diff --git a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c b/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
---- a/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
-+++ b/esp_hosted_ng/esp/esp_driver/network_adapter/main/linux_flash.c
-@@ -4,6 +4,7 @@
- #include <string.h>
- #include "esp.h"
- #include "esp_flash.h"
-+#include "esp32s3/rom/cache.h"
- #include "interface.h"
- #include "endian.h"
- #include "soc/periph_defs.h"
-@@ -38,6 +39,18 @@
- 
- extern int g_spi_flash_skip_ipc;
- 
-+/* The flash is identity-mapped for Linux at this base (see linux_boot.c). */
-+#define LINUX_FLASH_VADDR_BASE	0x42000000
-+
-+/* One flash cache serves both cores, and ESP-IDF's post-write invalidation
-+ * skips pages its MMU accounting does not know -- which is every partition
-+ * Linux mapped for itself. Invalidate the written range unconditionally;
-+ * the ROM call takes a virtual address and does not ask who mapped it. */
-+static void linux_flash_invalidate(uint32_t addr, uint32_t size)
-+{
-+	Cache_Invalidate_Addr(LINUX_FLASH_VADDR_BASE + addr, size);
-+}
-+
- static void esp_flash_rx(void *p, void *data)
- {
- 	if (!data) {
-@@ -70,6 +83,9 @@
- 			break;
- 		}
- 		g_spi_flash_skip_ipc = 0;
-+		if (cmd->code == ESP_IPC_FLASH_CMD_ERASE ||
-+		    cmd->code == ESP_IPC_FLASH_CMD_WRITE)
-+			linux_flash_invalidate(cmd->addr, cmd->size);
- 		cmd->result = (ret == ESP_OK) ? 0 : 1;
- 		cmd->local_state = ESP32_IPC_FLASH_STATE_DONE;
- 	}
