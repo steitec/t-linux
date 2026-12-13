@@ -1,0 +1,325 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:00:00 +0100
+Subject: [PATCH] input: tdeck: hold the trackball for menu or Ctrl
+
+A click is still Enter, but sent when the button is released. Held for a
+second it is KEY_MENU. With a key of the keyboard it is Ctrl, Tab (Space) or
+Esc (Backspace), which the factory firmware of the keyboard cannot send.
+---
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -181,7 +181,7 @@
+ 	depends on GPIOLIB && OF
+ 	help
+ 	  Say Y here for the trackball of the LilyGO T-Deck. Rolling gives
+-	  arrow keys, a click is Enter.
++	  arrow keys, a click is Enter, holding it the menu key.
+ 
+ config KEYBOARD_QT1070
+ 	tristate "Atmel AT42QT1070 Touch Sensor Chip"
+--- a/drivers/input/keyboard/tdeck-kbd.c
++++ b/drivers/input/keyboard/tdeck-kbd.c
+@@ -4,13 +4,16 @@
+  * - T-Keyboard (https://github.com/steitec/t-keyboard), used in its event mode
+  * - LilyGO's since June 2025, whose raw mode has the state of all the keys
+  * - LilyGO's before that, also the one from the factory: characters only, so
+- *   without Ctrl, Esc and Tab. ALT+C is Ctrl+C there.
++ *   without ALT as Ctrl and the microphone key. ALT+C is Ctrl+C there.
+  *
+  * The keys are translated to a US keyboard, so the keymap of the kernel fits:
+  * SYM gives the printed symbols, SYM+Shift the ones a shell needs and the
+  * keyboard lacks. ALT is Ctrl, the microphone key is Esc. ALT+B switches the
+  * key light to low, full and off; it goes off together with the screen.
+  * ALT+Shift+B is Ctrl+B.
++ *
++ * While the trackball is held down a key is Ctrl and that key, Space is Tab
++ * and Backspace is Esc: the only way to these with characters only.
+  */
+ 
+ #include <linux/selection.h>
+@@ -20,6 +23,8 @@
+ #include <linux/leds.h>
+ #include <linux/module.h>
+ 
++#include "tdeck.h"
++
+ #define CMD_BACKLIGHT		0x01
+ #define CMD_RAW_MODE		0x03
+ #define CMD_CHAR_MODE		0x04
+@@ -217,6 +222,30 @@
+ 				      now < LED_FULL ? LED_FULL : LED_OFF);
+ }
+ 
++static void tdeck_tap(struct tdeck_kbd *kbd, u16 v, bool ctrl)
++{
++	struct input_dev *input = kbd->input;
++
++	if (tdeck_ball_chord()) {
++		if (v == KEY_SPACE)
++			v = KEY_TAB;
++		else if (v == KEY_BACKSPACE)
++			v = KEY_ESC;
++		else
++			ctrl = true;
++	}
++	input_report_key(input, KEY_LEFTSHIFT, v != CODE(v));
++	input_report_key(input, KEY_LEFTCTRL, ctrl);
++	input_sync(input);
++	input_report_key(input, CODE(v), 1);
++	input_sync(input);
++	input_report_key(input, CODE(v), 0);
++	input_sync(input);
++	input_report_key(input, KEY_LEFTSHIFT, kbd->lshift || kbd->rshift);
++	input_report_key(input, KEY_LEFTCTRL, kbd->down[TD_ALT]);
++	input_sync(input);
++}
++
+ static void tdeck_key(struct tdeck_kbd *kbd, unsigned int key, bool pressed)
+ {
+ 	struct input_dev *input = kbd->input;
+@@ -254,6 +283,10 @@
+ 				v = sym_shift_keys[key];
+ 			shift = false;
+ 		}
++		if (tdeck_ball_chord()) {
++			tdeck_tap(kbd, shift ? S(CODE(v)) : v, false);
++			return;
++		}
+ 		/* stays like this until a key changes, for the autorepeat */
+ 		input_report_key(input, KEY_LEFTSHIFT, shift || v != CODE(v));
+ 		input_sync(input);
+@@ -271,7 +304,6 @@
+ 
+ static void tdeck_character(struct tdeck_kbd *kbd, u8 c)
+ {
+-	struct input_dev *input = kbd->input;
+ 	bool ctrl = false;
+ 	u16 v;
+ 
+@@ -291,16 +323,7 @@
+ 			return;
+ 		v = char_keys[c - ' '];
+ 	}
+-	input_report_key(input, KEY_LEFTSHIFT, v != CODE(v));
+-	input_report_key(input, KEY_LEFTCTRL, ctrl);
+-	input_sync(input);
+-	input_report_key(input, CODE(v), 1);
+-	input_sync(input);
+-	input_report_key(input, CODE(v), 0);
+-	input_sync(input);
+-	input_report_key(input, KEY_LEFTSHIFT, 0);
+-	input_report_key(input, KEY_LEFTCTRL, 0);
+-	input_sync(input);
++	tdeck_tap(kbd, v, ctrl);
+ }
+ 
+ static bool tdeck_is_modifier(unsigned int key)
+@@ -363,7 +386,7 @@
+ 		tdeck_raw(kbd, first);
+ 	} else {
+ 		dev_info(&kbd->client->dev,
+-			 "LilyGO firmware, characters only: no Ctrl, Esc, Tab\n");
++			 "LilyGO firmware, characters only\n");
+ 		tdeck_character(kbd, first[0]);
+ 	}
+ 	return 0;
+--- a/drivers/input/keyboard/tdeck-trackball.c
++++ b/drivers/input/keyboard/tdeck-trackball.c
+@@ -1,8 +1,9 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /*
+  * Trackball of the LilyGO T-Deck: one pulse line per direction and a button.
+- * Rolling gives arrow keys, the button is Enter. While the screen is off the
+- * button is the wakeup key instead.
++ * Rolling gives arrow keys, a click is Enter and holding the button for a
++ * second is the menu key. With a key of the keyboard the button is Ctrl, see
++ * tdeck-kbd.c. While the screen is off it is the wakeup key and nothing else.
+  */
+ 
+ #include <linux/selection.h>
+@@ -15,9 +16,12 @@
+ #include <linux/spinlock.h>
+ #include <linux/workqueue.h>
+ 
++#include "tdeck.h"
++
+ #define PULSES_PER_STEP		2
+ #define PAUSE_MS		300	/* a lone pulse is forgotten after this */
+ #define DEBOUNCE_MS		20
++#define HOLD_MS			1000
+ #define SETTLE_MS		150	/* no rolling right after a click */
+ 
+ enum { UP, DOWN, LEFT, RIGHT, DIRECTIONS };
+@@ -36,14 +40,46 @@
+ 	struct input_dev *input;
+ 	struct gpio_desc *button;
+ 	struct delayed_work button_work;
++	struct delayed_work hold_work;
+ 	spinlock_t lock;		/* everything below */
+ 	int irq[DIRECTIONS];
+ 	unsigned int pulses[DIRECTIONS];
+ 	unsigned long last_pulse;
+ 	unsigned long quiet_until;
+ 	bool pressed;
++	bool undecided;			/* click, menu or Ctrl */
++	bool chord;
+ };
+ 
++static struct tdeck_ball *the_ball;
++
++bool tdeck_ball_chord(void)
++{
++	struct tdeck_ball *ball = READ_ONCE(the_ball);
++	unsigned long flags;
++	bool chord;
++
++	if (!ball)
++		return false;
++	spin_lock_irqsave(&ball->lock, flags);
++	if (ball->undecided) {
++		ball->undecided = false;
++		ball->chord = true;
++	}
++	chord = ball->chord;
++	spin_unlock_irqrestore(&ball->lock, flags);
++	return chord;
++}
++EXPORT_SYMBOL_GPL(tdeck_ball_chord);
++
++static void tdeck_ball_tap(struct tdeck_ball *ball, unsigned int key)
++{
++	input_report_key(ball->input, key, 1);
++	input_sync(ball->input);
++	input_report_key(ball->input, key, 0);
++	input_sync(ball->input);
++}
++
+ static irqreturn_t tdeck_ball_pulse(int irq, void *data)
+ {
+ 	struct tdeck_ball *ball = data;
+@@ -65,12 +101,8 @@
+ out:
+ 	spin_unlock_irqrestore(&ball->lock, flags);
+ 
+-	if (key) {
+-		input_report_key(ball->input, key, 1);
+-		input_sync(ball->input);
+-		input_report_key(ball->input, key, 0);
+-		input_sync(ball->input);
+-	}
++	if (key)
++		tdeck_ball_tap(ball, key);
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -79,20 +111,49 @@
+ 	struct tdeck_ball *ball = container_of(work, struct tdeck_ball,
+ 					       button_work.work);
+ 	bool pressed = gpiod_get_value_cansleep(ball->button) > 0;
++	bool wake = console_blanked;
++	bool click;
+ 
+ 	spin_lock_irq(&ball->lock);
+-	ball->pressed = pressed;
+ 	ball->quiet_until = jiffies + msecs_to_jiffies(SETTLE_MS);
++	if (pressed == ball->pressed) {
++		spin_unlock_irq(&ball->lock);
++		return;
++	}
++	ball->pressed = pressed;
++	click = !pressed && ball->undecided;
++	ball->undecided = pressed && !wake;
++	ball->chord = false;
+ 	spin_unlock_irq(&ball->lock);
+ 
+-	if (pressed) {
+-		input_report_key(ball->input,
+-				 console_blanked ? KEY_WAKEUP : KEY_ENTER, 1);
+-	} else {
++	if (!pressed) {
++		cancel_delayed_work(&ball->hold_work);
+ 		input_report_key(ball->input, KEY_WAKEUP, 0);
+-		input_report_key(ball->input, KEY_ENTER, 0);
++		input_sync(ball->input);
++		if (click)
++			tdeck_ball_tap(ball, KEY_ENTER);
++	} else if (wake) {
++		input_report_key(ball->input, KEY_WAKEUP, 1);
++		input_sync(ball->input);
++	} else {
++		mod_delayed_work(system_percpu_wq, &ball->hold_work,
++				 msecs_to_jiffies(HOLD_MS));
+ 	}
+-	input_sync(ball->input);
++}
++
++static void tdeck_ball_hold_work(struct work_struct *work)
++{
++	struct tdeck_ball *ball = container_of(work, struct tdeck_ball,
++					       hold_work.work);
++	bool menu;
++
++	spin_lock_irq(&ball->lock);
++	menu = ball->undecided;
++	ball->undecided = false;
++	spin_unlock_irq(&ball->lock);
++
++	if (menu)
++		tdeck_ball_tap(ball, KEY_MENU);
+ }
+ 
+ static irqreturn_t tdeck_ball_button(int irq, void *data)
+@@ -108,7 +169,9 @@
+ {
+ 	struct tdeck_ball *ball = data;
+ 
++	WRITE_ONCE(the_ball, NULL);
+ 	cancel_delayed_work_sync(&ball->button_work);
++	cancel_delayed_work_sync(&ball->hold_work);
+ }
+ 
+ static int tdeck_ball_probe(struct platform_device *pdev)
+@@ -129,10 +192,12 @@
+ 	ball->quiet_until = jiffies;
+ 	spin_lock_init(&ball->lock);
+ 	INIT_DELAYED_WORK(&ball->button_work, tdeck_ball_button_work);
++	INIT_DELAYED_WORK(&ball->hold_work, tdeck_ball_hold_work);
+ 
+ 	input->name = "T-Deck trackball";
+ 	input->id.bustype = BUS_HOST;
+ 	input_set_capability(input, EV_KEY, KEY_ENTER);
++	input_set_capability(input, EV_KEY, KEY_MENU);
+ 	input_set_capability(input, EV_KEY, KEY_WAKEUP);
+ 	for (i = 0; i < DIRECTIONS; i++)
+ 		input_set_capability(input, EV_KEY, directions[i].key);
+@@ -140,6 +205,7 @@
+ 	if (ret)
+ 		return ret;
+ 
++	WRITE_ONCE(the_ball, ball);
+ 	ret = devm_add_action_or_reset(dev, tdeck_ball_cancel, ball);
+ 	if (ret)
+ 		return ret;
+--- /dev/null
++++ b/drivers/input/keyboard/tdeck.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Between the trackball and the keyboard of the LilyGO T-Deck. */
++
++#ifndef TDECK_H
++#define TDECK_H
++
++#include <linux/types.h>
++
++#ifdef CONFIG_KEYBOARD_TDECK_TRACKBALL
++/* True while the trackball is held down; it is no click then. */
++bool tdeck_ball_chord(void);
++#else
++static inline bool tdeck_ball_chord(void)
++{
++	return false;
++}
++#endif
++
++#endif
