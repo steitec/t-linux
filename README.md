@@ -14,7 +14,7 @@ natively on the ESP32-S3, without an emulator, and uses the display, keyboard,
 trackball, touchscreen, SD card, battery and speaker of the T-Deck.
 
 <p align="center">
-  <img src="docs/t-deck-boot.gif" width="400" alt="T-Linux starts on the T-Deck: kernel messages, start scripts, then the login">
+  <img src="docs/t-deck-boot.gif" width="420" alt="T-Linux starts on the T-Deck: kernel messages, start scripts, then the login">
 </p>
 <p align="center"><sub>The start, twice as fast as on the device. The T-Deck is drawn, its messages
 are from a real start.</sub></p>
