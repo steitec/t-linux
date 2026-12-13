@@ -142,16 +142,13 @@ first:
 Verified: present after an interrupted flash, gone after a full erase and
 rewrite of the same image.
 
-### The boot prints almost nothing
+### The console is silent after the boot
 
-That is `quiet` on the kernel command line, since 2026-09-12: the console
-carries KERN_ERR and worse, which saves about 0.7 s of a 13.7 s boot on a
-115200 line. Everything is still in the ring buffer -- `dmesg` shows it. To
-see it on the console at every boot, `bootlog verbose`; `bootlog quiet` puts
-it back. That cannot cover a fault before init runs, about 1.4 s in; for
-those, `panic_console_replay` dumps the buffer when the kernel panics, and a
-development image can drop `quiet` from
-`board/espressif/esp32s3/patches/linux/0049-esp32s3-dts-quiet-bootargs-cramfs-root-panic-10.patch`.
+The kernel log and the start scripts are shown while the board starts, on the
+display of the T-Deck too. `S99login` then lowers the console to KERN_ERR and
+worse, so that the kernel does not write into the login. `dmesg` shows the
+kernel log, `/run/boot.log` what the start scripts said. `bootlog verbose`
+keeps everything on the console, `bootlog quiet` is the default.
 
 ### Opening the serial console resets the board
 

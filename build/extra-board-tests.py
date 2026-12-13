@@ -167,15 +167,13 @@ record('reboot-home-persists', reboot_persists)
 
 # ---- 9. bootlog round trip across a reboot -----------------------------------
 def bootlog_roundtrip():
-    c.command('bootlog verbose >/dev/null', 20)
-    c.port.write(b'reboot\r'); data = boot(c, 90)
-    verbose = data.count(b'\n')
-    c.login(); c.command('bootlog quiet >/dev/null', 20)
-    c.port.write(b'reboot\r'); data2 = boot(c, 90)
-    quiet = data2.count(b'\n')
-    c.login()
-    assert verbose > 3 * quiet, f'verbose {verbose} lines vs quiet {quiet}'
-    return f'verbose {verbose} lines, quiet {quiet}'
+    levels = []
+    for setting in ('verbose', 'quiet'):
+        c.command(f'bootlog {setting} >/dev/null', 20)
+        c.port.write(b'reboot\r'); boot(c, 90); c.login()
+        levels.append(c.command('cut -f1 /proc/sys/kernel/printk', 20).splitlines()[-1].strip())
+    assert levels == ['8', '4'], levels
+    return f'console levels {levels}'
 record('bootlog-across-reboots', bootlog_roundtrip)
 
 # ---- 10. final health --------------------------------------------------------

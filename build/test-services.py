@@ -314,6 +314,14 @@ class SdTests(Base):
         self.assertEqual(len(calls), 1, calls)
         self.assertIn(f'{self.card}p1 {self.media}', calls[0])
 
+    def test_quick_mount_does_not_count_the_free_space(self):
+        self.insert()
+        self.fake('df', f'echo df >> {self.log}')
+        result = self.sd('mount', 'quick')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('SD card on', result.stdout)
+        self.assertNotIn('df', self.log.read_text())
+
     def test_a_card_without_partitions_is_mounted_whole(self):
         self.card.write_text('')
         self.sd('mount')
@@ -442,6 +450,69 @@ class SdSetupTests(Base):
         self.mounts.write_text(f'{self.card}p2 /home ext4 rw 0 0\n')
         self.assertEqual(self.setup_card(972).returncode, 1)
         self.assertEqual(self.card.read_bytes()[:8], b'old data')
+
+
+class StartTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.init = self.dir / 'init.d'
+        self.init.mkdir()
+        for name in ('tty1', 'console', 'printk'):
+            (self.dir / name).write_text('')
+
+    def start(self, **scripts):
+        for name, body in scripts.items():
+            path = self.init / name
+            path.write_text('#!/bin/sh\n' + body + '\n')
+            path.chmod(0o755)
+        script = self.install('etc/init.d/rcS', [
+            ('/etc/init.d/', f'{self.init}/'), ('/run/', f'{self.dir}/'),
+            ('/dev/tty1', self.dir / 'tty1'), ('/dev/console', self.dir / 'console'),
+            ('[ -c ', '[ -e ')])
+        # a file is no tty: opening it again would empty it. The kill is real,
+        # it only ever reaches the tee that this script has started.
+        script.write_text(script.read_text().replace(
+            'J\' > "$SCREEN"', 'J\' >> "$SCREEN"').replace('fakekill ', 'kill '))
+        return subprocess.run([SH, str(script)], text=True, capture_output=True,
+                              timeout=20, env=self.env)
+
+    def test_messages_go_to_both_and_are_kept(self):
+        result = self.start(S01a='echo one $1', S02b='echo two >&2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'one start\ntwo\n')
+        self.assertEqual((self.dir / 'boot.log').read_text(), 'one start\ntwo\n')
+        self.assertEqual((self.dir / 'tty1').read_text(), 'one start\ntwo\n\033[H\033[J')
+
+    def test_a_service_with_open_output_does_not_hold_up_the_start(self):
+        begin = time.monotonic()
+        self.start(S01a='sleep 15 &', S02b='echo two')
+        self.assertLess(time.monotonic() - begin, 8)
+        self.assertIn('two', (self.dir / 'boot.log').read_text())
+
+    def login(self, mounts=''):
+        (self.dir / 'mounts').write_text(mounts)
+        script = self.install('etc/init.d/S99login', [
+            ('/usr/share/t-linux', OVERLAY / 'usr/share/t-linux'),
+            ('/run/', f'{self.dir}/'), ('/etc/bootlog/verbose', self.dir / 'verbose'),
+            ('/proc/sys/kernel/printk', self.dir / 'printk'),
+            ('/proc/mounts', self.dir / 'mounts')])
+        subprocess.run([SH, str(script), 'start'], check=True, timeout=20, env=self.env)
+        return (self.dir / 'issue').read_text(), (self.dir / 'printk').read_text().strip()
+
+    def test_the_picture_fits_the_display(self):
+        text, level = self.login('/dev/mmcblk0p2 /home ext4 rw 0 0\n')
+        self.assertEqual(level, '4')
+        self.assertIn('Home    SD card', text)
+        self.assertIn('internal flash', self.login()[0])
+        shown = text.replace('\\r', '7.2.4-forkbank').replace('\\\\', '\\')
+        self.assertNotIn('%', text)
+        self.assertTrue(text.isascii())
+        self.assertLess(max(map(len, shown.splitlines())), 53)
+        self.assertLess(len(shown.splitlines()), 21)
+
+    def test_verbose_stays_verbose(self):
+        (self.dir / 'verbose').touch()
+        self.assertEqual(self.login()[1], '')
 
 
 class DisplayTests(Base):

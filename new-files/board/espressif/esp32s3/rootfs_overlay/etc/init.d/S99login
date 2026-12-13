@@ -1,0 +1,17 @@
+#!/bin/sh
+
+# The kernel stops writing to the consoles, then the picture above the login.
+VERBOSE=/etc/bootlog/verbose
+LEVEL=/proc/sys/kernel/printk
+PICTURE=/usr/share/t-linux/issue
+ISSUE=/run/issue	# /etc/issue points to it
+
+case "$1" in
+start)
+	[ -e "$VERBOSE" ] || echo 4 > "$LEVEL"
+	home="internal flash"
+	grep -q '^/dev/mmcblk0p2 /home ' /proc/mounts && home="SD card"
+	sed "s/@HOME@/$home/" "$PICTURE" > "$ISSUE"
+	;;
+esac
+exit 0

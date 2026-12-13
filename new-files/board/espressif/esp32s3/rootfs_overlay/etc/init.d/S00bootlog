@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# Unmute the console at boot when `bootlog verbose` asked for it. Raising the
-# level only affects what comes next, so the buffer is replayed once for what
-# came before. S00 so the gap is as small as an init script can make it.
+# Every level of the kernel's log on the console when `bootlog verbose` asked
+# for it. The log is shown during the start anyway; S99login mutes it then, but
+# not with this setting.
 
 FLAG=${BOOTLOG_DIR:-/etc/bootlog}/verbose
 LEVEL=${BOOTLOG_LEVEL:-/proc/sys/kernel/printk}
@@ -11,8 +11,7 @@ case "$1" in
 	start)
 		[ -e "$FLAG" ] || exit 0
 		echo 8 > "$LEVEL" 2>/dev/null || exit 0
-		echo 'bootlog: verbose; replaying the log buffered before init'
-		dmesg || :
+		echo 'bootlog: verbose'
 		;;
 	stop)
 		;;

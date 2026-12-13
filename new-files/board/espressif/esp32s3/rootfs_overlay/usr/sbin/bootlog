@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# How much of the kernel's log reaches the console. `quiet` is compiled into
-# the device tree, so this cannot change the command line: it sets the console
-# level, and S00bootlog replays the buffered log at boot. Persists in /etc.
+# How much of the kernel's log reaches the console after the start. During the
+# start it is always shown; S99login mutes it unless this says verbose.
+# Persists in /etc.
 
 set -e
 DIR=${BOOTLOG_DIR:-/etc/bootlog}
@@ -25,13 +25,12 @@ verbose|on)
 	: > "$DIR/verbose"
 	set_level "$VERBOSE"
 	echo 'Console shows the whole kernel log, now and at every boot.'
-	echo 'Messages from before init are replayed at boot; dmesg has them already.'
 	;;
 quiet|off)
 	mkdir -p "$DIR"
 	rm -f "$DIR/verbose"
 	set_level "$QUIET"
-	echo 'Console shows KERN_ERR and worse, the default. dmesg still has all of it.'
+	echo 'After the start the console shows KERN_ERR and worse, the default. dmesg still has all of it.'
 	;;
 status)
 	if [ -e "$DIR/verbose" ]; then echo 'setting: verbose'

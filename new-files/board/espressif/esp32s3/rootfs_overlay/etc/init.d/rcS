@@ -1,0 +1,41 @@
+#!/bin/sh
+
+# Start the scripts in /etc/init.d in their order. What they print goes to the
+# console and to the display of the T-Deck, and is kept in /run/boot.log.
+
+SCREEN=/dev/tty1
+CONSOLE=/dev/console
+FIFO=/run/boot.fifo
+KEEP=/run/boot.log
+
+# Not "rcS | tee": a service that keeps its output open would hold up the start.
+copy=
+if [ -c "$SCREEN" ] && mkfifo "$FIFO" 2>/dev/null; then
+	# The inner shell has to open the FIFO: without an MMU this one stands
+	# still until the new program runs, and opening waits for both ends.
+	sh -c 'exec tee "$1" "$2" < "$3"' sh "$SCREEN" "$KEEP" "$FIFO" &
+	copy=$!
+	exec > "$FIFO" 2>&1
+	rm -f "$FIFO"
+fi
+
+for i in /etc/init.d/S??*; do
+	[ -f "$i" ] || continue
+	case "$i" in
+	*.sh)	( trap - INT QUIT TSTP; set start; . "$i" ) ;;
+	*)	"$i" start ;;
+	esac
+done
+
+if [ -n "$copy" ]; then
+	exec > "$CONSOLE" 2>&1
+	n=0
+	while kill -0 "$copy" 2>/dev/null && [ "$n" -lt 10 ]; do
+		sleep 0.2
+		n=$((n + 1))
+	done
+	kill "$copy" 2>/dev/null
+	# empty for the picture of the login, see S99login
+	printf '\033[H\033[J' > "$SCREEN"
+fi
+exit 0

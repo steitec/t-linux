@@ -5,7 +5,7 @@ HELPER=/proc/sys/kernel/hotplug
 case "$1" in
 start)
 	[ -w "$HELPER" ] && echo /usr/bin/sd > "$HELPER"
-	[ -b /dev/mmcblk0 ] && sd mount
+	[ -b /dev/mmcblk0 ] && sd mount quick
 	;;
 stop)
 	[ -w "$HELPER" ] && echo > "$HELPER"

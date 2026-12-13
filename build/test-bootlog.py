@@ -76,14 +76,11 @@ class BootlogTests(unittest.TestCase):
         self.assertTrue((self.flags / 'verbose').exists())
         self.assertIn('setting: verbose', self.run_script(BOOTLOG, 'status'))
 
-    def test_the_init_script_replays_the_buffer_when_on(self):
+    def test_the_init_script_raises_the_level_when_on(self):
         self.run_script(BOOTLOG, 'verbose')
         self.level.write_text(PRINTK)  # a reboot puts the level back
-        self.stub_dmesg('[    0.000000] Linux version 6.11.0\n[    1.3] Run /sbin/init\n')
-        out = self.run_script(INIT, 'start')
+        self.run_script(INIT, 'start')
         self.assertEqual(self.console_level(), '8')
-        self.assertIn('Linux version 6.11.0', out, 'the early log has to be replayed')
-        self.assertIn('Run /sbin/init', out)
 
     # -- turning it off again ----------------------------------------------
 
