@@ -134,6 +134,7 @@ on the display.
 | `sd eject` | before taking it out |
 | `sd setup` | puts `/home` on the card, **erases it** |
 | `poweroff` | off; a click on the trackball starts it again |
+| `cat /usr/share/t-linux/version` | the version of T-Linux; also in the picture above the login |
 | `bootlog verbose` | kernel messages on the console after the start too |
 
 The settings are kept over a restart.

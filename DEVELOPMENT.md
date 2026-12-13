@@ -45,6 +45,22 @@ The pipeline does not flash or publish anything. The clean image built from
 hash and limits. This is functional clean-build validation, not proof of
 bit-identical rebuilds.
 
+## Versions
+
+T-Linux has its own versions, MAJOR.MINOR.PATCH, starting at 0.1.0. They do not
+follow those of Linux-on-esp32-S3.
+
+- PATCH: only fixes
+- MINOR: something new
+- MAJOR: 1.0.0 is the first version meant for everybody; later, when settings
+  or files of the version before do not work any more
+
+For a new version change `usr/share/t-linux/version` and the first line of
+`usr/share/t-linux/issue` in the overlay, the badge in README.md, and write it
+into CHANGELOG.md. `build/test-services.py` checks that they agree. Copy the
+changelog to the page `Changelog` of the wiki, and tag the commit `vX.Y.Z`
+once its image has run on a T-Deck.
+
 ## Collecting the base images
 
 `make-images.sh` is called by `build/reproduce.sh` after the firmware build. It

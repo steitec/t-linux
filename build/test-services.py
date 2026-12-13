@@ -551,6 +551,19 @@ class StartTests(Base):
         self.assertEqual(self.login()[1], '')
 
 
+class VersionTests(unittest.TestCase):
+    """The version is written in four places."""
+
+    def test_version_is_the_same_everywhere(self):
+        version = (OVERLAY / 'usr/share/t-linux/version').read_text().strip()
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        picture = (OVERLAY / 'usr/share/t-linux/issue').read_text()
+        self.assertTrue(picture.splitlines()[0].endswith(f'T-Linux {version}'))
+        newest = re.search(r'^## (\S+)', (ROOT / 'CHANGELOG.md').read_text(), re.M)
+        self.assertEqual(newest[1], version)
+        self.assertIn(f'badge/version-{version}-', (ROOT / 'README.md').read_text())
+
+
 class DisplayTests(Base):
     def setUp(self):
         super().setUp()

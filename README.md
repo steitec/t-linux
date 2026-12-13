@@ -6,7 +6,8 @@
 [![ESP32-S3](https://img.shields.io/badge/chip-ESP32--S3-orange)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Linux](https://img.shields.io/badge/linux-7.2.4-ffcc33?logo=linux&logoColor=white)](https://kernel.org)
 [![Status](https://img.shields.io/badge/status-tested%20on%20device-brightgreen)](T-DECK.md)
-[![Docs](https://img.shields.io/badge/docs-T--DECK.md-informational)](T-DECK.md)
+[![Version](https://img.shields.io/badge/version-0.1.0-teal)](CHANGELOG.md)
+[![Wiki](https://img.shields.io/badge/docs-wiki-informational)](https://github.com/steitec/t-linux/wiki)
 
 Linux for the [LilyGO T-Deck](https://lilygo.cc/products/t-deck). It runs
 natively on the ESP32-S3, without an emulator, and uses the display, keyboard,
@@ -66,7 +67,9 @@ commands.
 | [DEVELOPMENT.md](DEVELOPMENT.md) | patches, sources, past incidents |
 | [docs/design/](docs/design/) | why the T-Deck parts are the way they are |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | when something does not work |
-| [CHANGELOG.md](CHANGELOG.md) | releases of Linux-on-esp32-S3 |
+| [CHANGELOG.md](CHANGELOG.md) | the versions of T-Linux |
+| [CHANGELOG-BASE.md](CHANGELOG-BASE.md) | the versions of Linux-on-esp32-S3 before it |
+| [Wiki](https://github.com/steitec/t-linux/wiki) | the manual in single pages |
 
 The T-Deck drivers are kernel patches 0063 to 0084 in
 [`new-files/board/espressif/esp32s3/patches/linux/`](new-files/board/espressif/esp32s3/patches/linux/).
