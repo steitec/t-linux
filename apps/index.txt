@@ -1,0 +1,4 @@
+#t-linux-apps 1
+lua	5.4.7	0.1.0	127568	300	6d4121559024ba8de48ff3e2f6ffb0b93593bdfb874b40a77b7a928db9722b38	lua-5.4.7.tar.gz	small programming language
+ncdu	1.20	0.1.0	42024	400	896a7a110b3062b692b484c1e5b39bcade64116f21a12dcce93baaf4b13d77a0	ncdu-1.20.tar.gz	what fills the card
+nnn	5.3	0.1.0	66554	450	7a1aa9f65e373736ae6f63d9f5671cfef70b3e0ff70f01973c92d3d478746c32	nnn-5.3.tar.gz	file manager
