@@ -61,6 +61,14 @@ into CHANGELOG.md. `build/test-services.py` checks that they agree. Copy the
 changelog to the page `Changelog` of the wiki, and tag the commit `vX.Y.Z`
 once its image has run on a T-Deck.
 
+The release on GitHub and the web flasher (`web/index.html`):
+
+```sh
+build/release-files.sh build-output/reproduce.XXXXXX/artifacts release
+gh release create vX.Y.Z --verify-tag release/*
+build/publish-web-flasher.sh vX.Y.Z
+```
+
 ## Collecting the base images
 
 `make-images.sh` is called by `build/reproduce.sh` after the firmware build. It
