@@ -1,7 +1,10 @@
 # Building from source
 
-See [README.md](README.md) if you only want to flash the prebuilt images —
-this file is about rebuilding them.
+How the image is built, and what went wrong on the way. This file comes from
+[Linux-on-esp32-S3](https://github.com/paulneja/Linux-on-esp32-S3), the project
+T-Linux is built on. "The board" here is mostly a plain ESP32-S3, and
+`flash.sh`, `run.sh` and the prebuilt `images/` it mentions exist only there.
+For the T-Deck see [T-DECK.md](T-DECK.md).
 
 The project is not a normal source tree: it is a set of **patches and files
 applied on top of three upstream trees** (a kernel, buildroot, and the WiFi
@@ -12,7 +15,6 @@ layout looks the way it does:
 - `patches/` — diffs against pristine upstream clones.
 - `new-files/` — whole files copied into those trees (board config, defconfig,
   rootfs overlay, firmware profile files).
-- `kernel-driver-esp32-ng/` — a readable reference copy of the WiFi driver.
 
 `apply-local-changes.sh` puts all of it in place automatically, and the build
 script calls it right after each clone, so a clean build reproduces the shipped
@@ -39,178 +41,26 @@ clean first boot from a later boot with restored user data.
 
 The pipeline does not flash or publish anything. The clean image built from
 `ee9e06d` passed 26/26 hardware checks on 2026-09-06; the
-[verification record](build/verification/2026-09-06.md) identifies its exact
+[verification record](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-06.md) identifies its exact
 hash and limits. This is functional clean-build validation, not proof of
-bit-identical rebuilds. The remaining sections document the older base
-pipeline and historical 0.6 verification, not proof of the new userspace.
+bit-identical rebuilds.
 
-## Legacy base-only Docker build
+## Collecting the base images
 
-Debian 12 is used deliberately: its GCC and CMake are old enough not to trip
-the "host tools too new" failures a rolling-release distro hits. From the root
-of this repo:
-
-```bash
-docker build -f new-files/toplevel/Dockerfile -t linux-on-esp32s3 .
-mkdir -p build-output
-docker run --rm -v $(pwd)/build-output:/work/esp32-linux-build/build \
-    linux-on-esp32s3
-```
-
-**Create `build-output` yourself first** — that `mkdir` is not optional. Docker
-creates a missing bind-mount directory itself, as **root**, and the container
-builds as an unprivileged `builder` user, which then cannot write into it. The
-run dies within seconds on the first clone:
-
-```
-fatal: could not create work tree dir 'esp32s3': Permission denied
-```
-
-It fails loudly rather than producing a half-built image, but the message
-points at git rather than at the mount, so it is easy to misread.
-
-The image clones jcmvbkbc's `esp32-linux-build`, patches it with
-`patches/00-...`, and drops `apply-local-changes.sh` plus the 16MB board
-profile next to it. The run then fetches crosstool-NG, buildroot, esp-hosted
-and the kernel, and builds everything into the mounted `build-output/`. It
-takes hours; the toolchain alone is most of it.
-
-**Verified**, end to end: a clean clone of this repo, built in this container,
-runs to completion, and the images it produces boot on the hardware. That is the
-whole path — nothing from a local working tree in the middle of it, which is
-exactly what four earlier failures had been hiding in (incidents 4-7 below).
-
-The images shipped with the releases were built natively rather than in Docker,
-so they are not bit-identical to a container build; they are the same sources.
-
-## Without Docker
-
-The host needs a working build environment (autoconf, automake, bison, flex,
-cmake, rsync, texinfo, ...) and a GCC that is not too new. If the host's GCC
-defaults to C23 (15/16.x), GMP's configure breaks; the wrapper works around it
-by putting a directory of gcc-14 symlinks first in `PATH` — set `GCC14_SHIM` to
-it, or create `~/esp/gcc14shim`. On an older host, skip that.
-
-```bash
-git clone https://github.com/paulneja/Linux-on-esp32-S3
-git clone https://github.com/jcmvbkbc/esp32-linux-build
-cd esp32-linux-build
-patch -p1 < ../Linux-on-esp32-S3/patches/00-esp32-linux-build.patch
-cp ../Linux-on-esp32-S3/new-files/toplevel/apply-local-changes.sh \
-   ../Linux-on-esp32-S3/new-files/toplevel/devkit-c1-16m.conf .
-./rebuild-esp32s3-linux-wifi.sh -c devkit-c1-16m.conf
-```
-
-Images land in `build/build-buildroot-esp32s3_devkit_c1_16m/images/` and in the
-firmware's build directory. `flash.sh --parts` in this repo documents which
-image goes at which offset.
-
-## Packaging the images
-
-There are two build paths, and they are not interchangeable.
-
-`build/reproduce.sh` is the current one: it builds the fork kernel, the MMU
-runtime and the expanded userspace, and packages a complete 16 MiB image with
-checksums. Use it to produce the system this branch describes.
-
-`make-images.sh` below is the older path. It packages the base system only
-and does not include fork, Bash or the added programs.
-
-The base build driver compiles everything but stops there — it does not gather
-the results or package them. `make-images.sh` closes that gap:
-
-```bash
-./make-images.sh /path/to/esp32-linux-build   # after a native build
-./make-images.sh build-output                 # after the Docker build
-```
-
-Either shape works. A native build leaves an `esp32-linux-build/` directory
-with `build/` inside it; the Docker build mounts a host directory *as* that
-`build/`, so afterwards all that exists is `build-output/` — the build
-directory itself, with no parent to point at. Run with no argument and it
-looks for all three.
-
-It collects the six binaries into `images/`, checks each one fits its
-partition, refuses to package an `etc.jffs2` that has a `psk=` line in it, and
-merges everything into `images/linux-esp32s3-native-full.bin` for offset `0x0`.
+`make-images.sh` is called by `build/reproduce.sh` after the firmware build. It
+collects the base images into `images/` of the build directory, checks that each
+one fits its partition and refuses an `etc.jffs2` with WiFi credentials in it.
 
 Two things it does deliberately, both learned the hard way:
 
 - **It regenerates `partition-table.bin` from the CSV**, never copying the one
-  the firmware build emits — that one comes from an older CSV that puts rootfs
+  the firmware build emits. That one comes from an older CSV that puts rootfs
   at the wrong offset, and since the kernel derives the rootfs XIP address from
   the partition table, booting it panics with "Cannot open root device".
 - **It refuses images carrying WiFi credentials.** buildroot's `target/` is
   incremental, and a stale `target/etc/wpa_supplicant.conf` left over from a
   manual test once got baked into `etc.jffs2` and shipped. WiFi belongs at
   runtime (`wifi connect`), never in the image.
-
-Running it against the tree that produced the published release reproduces
-`linux-esp32s3-native-full.bin` byte for byte (same sha256).
-
-## Historical 0.6 reproducibility caveats
-
-The observations below describe the legacy pipeline and its 0.6 builds.
-The current integrated pipeline pins upstream revisions in `build/sources.lock`;
-its separate verification status is documented in [build/README.md](build/README.md).
-
-- **The upstream trees are tracked by branch, not by pinned commit.** The build
-  driver clones `jcmvbkbc/buildroot -b xtensa-2024.08-fdpic`,
-  `esp-hosted -b ipc-5.1.1` and the kernel tag the same way. If upstream moves,
-  a rebuild can produce different output, or a patch here can stop applying.
-  That is upstream's design, not something this repo overrides.
-- **Reproduced from a clean clone of this repo, on real hardware, following
-  only what is written here.** `git clone`, `docker build`, `mkdir -p
-  build-output`, `docker run`, `./make-images.sh build-output`,
-  `./flash.sh --erase` — no other step, and nothing taken from a local working
-  tree. The build ran 43 minutes; the board then booted in 11 s, passed both
-  RSA self-tests, joined WiFi and reached the internet.
-
-  Walking it that way is what found the two defects that made it impossible:
-  `build-output/` had to exist before `docker run` or the build died on its
-  first clone, and `make-images.sh` could not be pointed at what the Docker
-  build leaves behind. Both were invisible from a working tree, because the
-  directory always already existed and the images were always packaged from a
-  native build. A rebuild of a tree that already works cannot find either.
-- **The rebuild matches in size, not bit for bit** -- and the reasons are
-  worth knowing, because they say what "reproducible" can mean here. A clean
-  clone built in Docker, compared against the images committed here (built
-  natively on Arch):
-
-  | | differs by | why |
-  |---|---|---|
-  | `bootloader.bin` | nothing | byte-identical |
-  | `partition-table.bin` | nothing | generated from the CSV in this repo |
-  | `network_adapter.bin` | 80 bytes of 687040 | a build stamp ESP-IDF embeds |
-  | `xipImage` | 9% | see below |
-  | `rootfs.cramfs` | 14.5% | see below |
-  | `etc.jffs2` | 4 bytes of ~24000 | jffs2 metadata |
-
-  The kernel's 9% is one string. `Linux version ...` embeds the build
-  `user@host`: `paulneja@arch` natively, `builder@<container-id>` in Docker.
-  Those are different lengths, so everything after it in `.rodata` shifts and
-  every pointer table reaching past it changes with it. The code is the same
-  -- 96% of the text strings are identical and neither image embeds a build
-  path.
-
-  The rootfs's 14.5% is real: whole 512K regions are byte-identical while
-  others differ heavily, and the ones that differ hold the large userspace
-  binaries (`nano` and `libcurl` in the worst of them). Arch and Debian build
-  those differently. Note cramfs stores no timestamps at all, so that is not
-  it.
-
-  So: compare behaviour, not checksums. Only
-  `linux-esp32s3-native-full.bin` is worth checksumming, and only against
-  images built the same way -- it is a concatenation of the others, so it
-  reproduces exactly when they do.
-- **It took four fixes to get the first from-scratch build working**
-  (incidents 4-7 below): the container was missing `cpio`, one patch was being
-  discarded in silence, and both the firmware patch and the defconfig had
-  drifted behind the tree the published images were built from. Nothing built
-  before those is comparable.
-- **GitHub's source ZIP drops the executable bit.** Git stores it correctly
-  (`100755`), so a `git clone` is fine; if you downloaded the ZIP, run
-  `bash flash.sh` or `chmod +x *.sh` first.
 
 ## How the pieces fit
 
@@ -464,7 +314,7 @@ that one directory match `new-files/` exactly.
    `mm_core_init`, in internal SRAM. Reproduce with `build/soak-boot.py`,
    twenty rounds.
    **2026-09-13, the shipping image**: twenty rounds on the image built clean
-   from `24f0faf` (`build/verification/2026-09-13-full-image.md`) -- 20 PASS,
+   from `24f0faf` ([`build/verification/2026-09-13-full-image.md`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-13-full-image.md)) -- 20 PASS,
    0 FAIL. Two differences make it not a like-for-like answer to the 2 above.
    The kernel is the whole current configuration, not 0.7's config with debug
    symbols, so no single change can be credited. And every measurement above
@@ -486,7 +336,7 @@ that one directory match `new-files/` exactly.
    image was `bootlog`, two overlay scripts; a controlled run with the
    previous rootfs on the same kernel took an Oops at **478 ms**, before
    `/sbin/init` exists, so no script is involved and reverting `bootlog`
-   changes nothing. Transcripts in `build/verification/2026-09-14-flash-read/`.
+   changes nothing. Transcripts in [`build/verification/2026-09-14-flash-read/`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-14-flash-read/).
 
    **What the Oops says.** `check_lifetime+0x9` faulted on `l32i a5, a4, 0`
    right after `l32r a4, 0x422c84d8`: a load from the kernel's literal pool,
@@ -571,7 +421,7 @@ that one directory match `new-files/` exactly.
    and the fixed runner: first five rounds **5 PASS, 0 FAIL, 0
    INCONCLUSIVE**, every one logging in and reading `dmesg` and the taint
    flags back clean. The twenty-round run is in
-   `build/verification/2026-09-14-cache-fix.md`. Two things changed at once
+   [`build/verification/2026-09-14-cache-fix.md`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-14-cache-fix.md). Two things changed at once
    (firmware and runner), so this does not say how much each contributed;
    it says the pair takes the rate from ten in seventeen to nought in five
    on the same bytes, which no configuration change in the whole history
@@ -606,7 +456,7 @@ that one directory match `new-files/` exactly.
    2026-09-14, in the swap's favour**: with incident 15 fixed in the firmware,
    twenty factory boots with the swap on, 20 clean, latch never fired,
    `ForkSwitchMax` 13.8-14.3 ms in every round. It is the default now.
-   `build/verification/2026-09-14-swap.md`.
+   [`build/verification/2026-09-14-swap.md`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-14-swap.md).
 
 ## What's here
 
@@ -638,8 +488,6 @@ that one directory match `new-files/` exactly.
   environment per cron job; dropbear gets `-n`, which turns public key logins
   off for `remote-login auth password`, since dropbear has no switch for it.
   `linux/linux.hash` pins the kernel.org tarball.
-- `flash.sh` — flashes a bare board from `images/` with nothing but `esptool`
-  (see "Flash directly" above).
 - `patches/02-firmware-network-adapter.patch` — every change to the ESP32
   firmware (`esp-hosted/esp_hosted_ng/esp/esp_driver/network_adapter/`): the
   SoftAP authenticator, the BLE provisioning link, and the handover of the RSA
@@ -653,10 +501,6 @@ that one directory match `new-files/` exactly.
   `04-nat-dns-security-buildroot.patch` / `05-ssh-idle-timeout.patch`, which
   overlapped each other and are no longer maintained. Applied automatically by
   `apply-local-changes.sh buildroot`.
-- `kernel-driver-esp32-ng/` — a complete reference/human-readable copy of
-  `drivers/net/wireless/espressif/esp32-ng/` (pristine upstream plus the BLE
-  pipe; STA only, no AP code at all); the patch above is what is actually used
-  in the automated flow, this is a readable backup.
 - `new-files/` — an exact mirror of what has to be copied: `board/` and
   `configs/` go over `build/buildroot/` (automatic via
   `apply-local-changes.sh buildroot`); `esp-hosted/network_adapter/*.16m8r`
@@ -664,9 +508,7 @@ that one directory match `new-files/` exactly.
   patch does not cover since it is a `git diff` of only `main/`) go over
   `build/esp-hosted/esp_hosted_ng/esp/esp_driver/network_adapter/` (automatic
   via `apply-local-changes.sh esp-hosted`); `toplevel/` holds the pieces that go
-  next to upstream's build driver — `apply-local-changes.sh` and
-  `devkit-c1-16m.conf` (upstream only ships an 8MB profile) — plus the
-  `Dockerfile` and `.dockerignore`.
+  next to upstream's build driver: `apply-local-changes.sh`.
 
 ## Applying the changes by hand
 
@@ -675,7 +517,7 @@ This is the equivalent by hand, from inside the `esp32-linux-build` clone, with
 `$REPO` pointing at a checkout of this repository:
 
 ```bash
-REPO=/path/to/Linux-on-esp32-S3
+REPO=/path/to/t-linux
 
 patch -p1 < "$REPO/patches/00-esp32-linux-build.patch"   # if not applied yet
 
@@ -693,8 +535,6 @@ git add esp/esp_driver/network_adapter/
 git -c user.email="local@backup" -c user.name="local-backup" \
   commit -m "network_adapter: this project's firmware (local-only, never push)"
 cd ../../..
-
-cp "$REPO/new-files/toplevel/devkit-c1-16m.conf" .
 ```
 
 The kernel driver applies itself via `BR2_LINUX_KERNEL_PATCH` once the defconfig

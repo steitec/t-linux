@@ -11,7 +11,7 @@ Known limitation of the platform, not of this branch. Writing into clean jffs2
 blocks is normal; once the filesystem has to reclaim and erase used blocks,
 throughput collapses and a 2.25 MiB write does not finish in ten minutes. The
 published 0.6 kernel behaves the same, so this is not new here. Measurements
-are in [the erase report](build/verification/2026-09-06-jffs2-erase.md).
+are in [the erase report](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-06-jffs2-erase.md).
 
 Boot no longer depends on it: `S06home-users` gives `home-init` a bounded 45
 seconds and continues either way. Keep `/home` well under its capacity and
@@ -59,9 +59,7 @@ print(d[:12].hex(), d.count(b'\xff'), len(d))"
 
 A factory `/home` starts every 64 KiB block with `851903200c000000`. All `ff`
 means the image was packaged without `home.jffs2`; rebuild it with
-`make-images.sh`, or write that file at the `home` offset. The command
-`flash.sh --parts --erase` needs the separate file as well, because erasing
-removes the formatting.
+`build/reproduce.sh`, or write that file at the `home` offset.
 A combined image already includes its own `/home` bytes and overwrites them
 even without `--erase`. Earlier
 releases packaged the partition erased too; whether they stall for as long
@@ -132,12 +130,9 @@ and cannot be touched; what goes missing is whatever that one entry named,
 under `/etc` or `/home`. In the case seen here, an empty directory.
 
 It comes from a write cut short — a flash interrupted part way through, or the
-power going while something was being saved. Clear it for good by erasing
-first:
-
-```sh
-./flash.sh --erase
-```
+power going while something was being saved. To clear it for good, erase the
+flash (`esptool.py erase_flash`) and write the complete image again. That
+deletes everything in the internal `/etc` and `/home`.
 
 Verified: present after an interrupted flash, gone after a full erase and
 rewrite of the same image.
@@ -331,11 +326,12 @@ prints why, and retries the command. The choice is remembered in
 `~/.shell`, so it survives a reboot.
 
 Go back with `use-shell bash`, then `exec /bin/bash -l`. If the board will not
-give you a usable shell at all, rewrite the two writable partitions, which
-clears `~/.shell` along with everything else in `/home`:
+give you a usable shell at all, rewrite the two writable partitions. That
+clears `~/.shell` along with everything else in the internal `/etc` and `/home`:
 
 ```sh
-./run.sh --recover
+esptool.py --chip esp32s3 -p /dev/ttyACM0 write_flash \
+    0xd0000 etc.jffs2 0xcc0000 home.jffs2
 ```
 
 Verified on the board: a second login shell with WiFi up failed to fork at

@@ -1,5 +1,13 @@
 # T-Linux
 
+[![Checks](https://github.com/steitec/t-linux/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/steitec/t-linux/actions/workflows/image.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Hardware](https://img.shields.io/badge/hardware-LilyGO%20T--Deck-blue)](https://lilygo.cc/products/t-deck)
+[![ESP32-S3](https://img.shields.io/badge/chip-ESP32--S3-orange)](https://www.espressif.com/en/products/socs/esp32-s3)
+[![Linux](https://img.shields.io/badge/linux-7.2.4-ffcc33?logo=linux&logoColor=white)](https://kernel.org)
+[![Status](https://img.shields.io/badge/status-tested%20on%20device-brightgreen)](T-DECK.md)
+[![Docs](https://img.shields.io/badge/docs-T--DECK.md-informational)](T-DECK.md)
+
 Linux for the [LilyGO T-Deck](https://lilygo.cc/products/t-deck). It runs
 natively on the ESP32-S3, without an emulator, and uses the display, keyboard,
 trackball, touchscreen, SD card, battery and speaker of the T-Deck.
@@ -36,14 +44,11 @@ build/reproduce.sh
 Then follow [T-DECK.md](T-DECK.md): install, first start, keys, menu and
 commands.
 
-> [!CAUTION]
-> Do not use `flash.sh` or the files in `images/` on the T-Deck. They belong
-> to the project T-Linux is built on and are for a plain ESP32-S3 board.
-
 ## Good to know
 
 - The chip has 8 MB of RAM and no MMU. Programs are not protected from each
-  other: run only what you trust.
+  other: run only what you trust. Several large programs at once can run out of
+  memory.
 - Programs have to be built for this system (Xtensa, FDPIC). Binaries from
   other Linux systems do not run.
 - The password is `changeme123` until the first login asks for a new one.
@@ -54,7 +59,6 @@ commands.
 | File | What it covers |
 |---|---|
 | [T-DECK.md](T-DECK.md) | install, keys, menu, commands |
-| [LINUX-ON-ESP32-S3.md](LINUX-ON-ESP32-S3.md) | the project below: what runs, how it works, limits, measurements |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how the chip is shared, the boot, the flash layout |
 | [build/README.md](build/README.md) | the build and the tests |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | patches, sources, past incidents |

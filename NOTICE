@@ -30,12 +30,7 @@ component below remains additionally available under its own original license.
    project's. The fork backend is in experiments/mmu-poc/fork/. The same
    kernel, as a git tree with every commit and its author, is published at
    https://github.com/paulneja/linux-esp32s3. All of it is a derivative work
-   of the Linux kernel under GPL-2.0, as declared in the SPDX headers. The
-   prebuilt images/xipImage is compiled from that source.
-
-   kernel-driver-esp32-ng/ is a readable reference copy of the in-tree
-   esp32-ng driver (pristine upstream plus the BLE pipe; STA only, same
-   GPL-2.0 terms as the kernel).
+   of the Linux kernel under GPL-2.0, as declared in the SPDX headers.
 
 ================================================================================
 2. Buildroot  —  builds the toolchain, kernel and root filesystem
@@ -56,8 +51,8 @@ component below remains additionally available under its own original license.
 
    This repository ships patches and profile files against that tree
    (patches/02-firmware-network-adapter-ap-support.patch and
-   new-files/esp-hosted/). The prebuilt images/network_adapter.bin and
-   images/bootloader.bin are compiled from it with the ESP-IDF.
+   new-files/esp-hosted/). network_adapter.bin and
+   bootloader.bin are compiled from it with the ESP-IDF.
 
 ================================================================================
 4. ESP-IDF  —  Espressif's SDK, used to build the firmware and bootloader
@@ -68,7 +63,7 @@ component below remains additionally available under its own original license.
 ================================================================================
 5. Root filesystem contents (aggregated, not linked into this project's code)
 
-   images/rootfs.cramfs and images/etc.jffs2 are built with Buildroot and
+   rootfs.cramfs and etc.jffs2 are built with Buildroot and
    contain, among others:
 
      BusyBox        — GPLv2          https://busybox.net
@@ -101,7 +96,7 @@ component below remains additionally available under its own original license.
    distributed under its own license. Corresponding source is available from
    the upstream projects and from Buildroot, which fetches them verbatim.
 
-   images/linux-esp32s3-native-full.bin is simply the concatenation, at their
+   linux-esp32s3-native-full.bin is simply the concatenation, at their
    flash offsets, of the images above; every component keeps its own license.
 
 ================================================================================

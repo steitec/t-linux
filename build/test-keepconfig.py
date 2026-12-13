@@ -3,7 +3,7 @@
 
 /etc is its own jffs2 partition and every flash rewrites it, so an update
 takes the wifi credentials and the root password with it. This script copies
-them to /home, which flash.sh --parts preserves, and puts them back when /etc
+them to /home, which an update preserves, and puts them back when /etc
 comes back from the factory. The rules it has to get right are all about when
 NOT to restore, so that is most of what is tested here.
 """

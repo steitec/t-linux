@@ -101,19 +101,6 @@ jobs:
             echo "== fork/$p.patch"; apply "../experiments/mmu-poc/fork/$p.patch"
           done
 
-      - name: Check the kernel-driver-esp32-ng/ reference copy is not stale
-        run: |
-          stale=0
-          for f in kernel-pin/drivers/net/wireless/espressif/esp32-ng/*; do
-            ref="kernel-driver-esp32-ng/$(basename "$f")"
-            if ! cmp -s "$ref" "$f"; then
-              echo "$ref is stale:"
-              diff -u "$ref" "$f" || true
-              stale=1
-            fi
-          done
-          exit "$stale"
-
       - name: Check no file is carried by both a patch and new-files
         run: |
           # DEVELOPMENT.md incident 5: the rsync wins, so the patch copy is
@@ -135,9 +122,6 @@ jobs:
                    experiments/mmu-poc/fork/*.py; do
             python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f"
           done
-
-      - name: Flasher regression tests
-        run: python3 build/test-flash.py
 
       - name: Shell fallback tests
         run: python3 build/test-shell-fallback.py

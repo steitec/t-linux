@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # Carry the network and the accounts across an update. Every flash rewrites
-# /etc; /home survives flash.sh --parts, so the credentials are copied there
+# /etc; /home survives an update, so the credentials are copied there
 # and put back when /etc comes from the factory. That is decided by a
 # generation stamp, not by a missing file: a restore happens only when /etc
 # carries no stamp at all. An /etc with its stamp is live, whatever was

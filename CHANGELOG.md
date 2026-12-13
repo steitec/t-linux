@@ -49,7 +49,7 @@ of the suite. The kernel is the
   hush exits a `set -e` script when a `while read` loop ends, which is how
   the first `remote-login port` worked on the host and did nothing on the
   board. What ran on which bytes is in
-  [`build/verification/2026-10-05-fix-22.md`](build/verification/2026-10-05-fix-22.md).
+  [`build/verification/2026-10-05-fix-22.md`](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-10-05-fix-22.md).
 
 ## 0.9.0 — Linux 7.2.4, and fork through the cache MMU (2026-10-04)
 

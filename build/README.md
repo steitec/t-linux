@@ -43,7 +43,7 @@ already-hashed password in the defconfig would make all eight artifacts
 identical, at the cost of a fixed public salt for a password that is already
 a published default; that trade has not been made here. Reproduce the check
 with `build/compare-builds.py LEFT RIGHT`; the recorded run is in
-[the verification directory](verification/2026-09-06-reproducibility.json).
+[the verification directory](https://github.com/paulneja/Linux-on-esp32-S3/blob/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification/2026-09-06-reproducibility.json).
 
 Stages and logs are written to `stages/` and `logs/`. A failed stage stops the
 pipeline. Retrying inside that same isolated directory may reuse its own
@@ -66,19 +66,13 @@ of the developer's board. Flashing it replaces existing configuration and
 user files. Back up a used board privately before any full-image test.
 Never publish raw board backups: they may contain credentials and user data.
 
-Point `flash.sh` at this directory with `--images`; without it the script
-reads `images/`, which holds the 0.9.1 release. Its default combined-image
-write replaces `/etc` and `/home` even without `--erase`. `--parts` preserves
-`/home` but still replaces `/etc`, including accounts, password hashes and
-network configuration. `--parts --erase` resets both, writing `home.jffs2`
-when the directory has one. Missing files, invalid sizes or inconsistent
-partition layouts stop the script before any esptool invocation.
+To write it to a T-Deck, see [T-DECK.md](../T-DECK.md).
 
 ## Continuous integration
 
-`.github/workflows/image.yml` is manual and runs the whole thing. Start it from
-the Actions tab with **Image → Run workflow**, on any branch. It runs the
-host-only checks, then two complete builds from pinned sources in parallel, and
+`.github/workflows/image.yml` runs the host-only checks on every push. The whole
+thing is manual: start it from the Actions tab with **Image → Run workflow**, on
+any branch. It runs the host-only checks, then two complete builds from pinned sources in parallel, and
 then compares every artifact between them and publishes the result in the run
 summary. Each build uploads its images, checksums and logs.
 
@@ -86,22 +80,20 @@ Expect a couple of hours; the job limit is six. The runner has no board, so
 `board_verification` stays `pending` in the manifest: flashing and the 36 board
 tests are still a local step.
 
-The older `build-linux.yml` builds the base system only and is kept for
-rebuilding that path; it is not the pipeline that produces the released image.
-
-Run the host-only regression tests with `python3 build/test-*.py` -- flash,
-shell fallback, keepconfig, kernel config, bash's vfork patch, `bootlog`, the
+Run the host-only regression tests with `python3 build/test-*.py` -- shell fallback, keepconfig, kernel config, bash's vfork patch, `bootlog`, the
 `wifi` script, the first login, `remote-login`/`ssh-server`/`web-server`, the
 clock, NTP, BLE and USB console services, and the soak runner's classifier.
 The board runs its scripts under BusyBox hush, not bash: `build/host-hush.sh`
 builds the image's hush for the host, and `BOARD_SH=<that path>` runs the
 script tests under it. hush exits a `set -e` script when a `while read` loop
-ends, which bash and dash do not. They use temporary images, a
-simulated esptool and stub shells, never a serial device. `test-wifi-script.py`
+ends, which bash and dash do not. They use temporary
+files and stub shells, never a serial device. `test-wifi-script.py`
 also refuses one shell shape outright: a heredoc inside a `( subshell )`, which
 the image's busybox ash cannot finish although every host shell can.
 
-Three tools drive the board itself, all through the serial console:
+The tools below drive a board itself, through the serial console. They were
+written for a plain ESP32-S3 board with a UART adapter and **have not been run
+on the T-Deck**. Some of them erase `/etc` and `/home`.
 
 - `build/test-board.py PORT ARTIFACTS --output DIR` is the suite: 36 checks
   tied to the exact image by reading the kernel and rootfs partitions back
@@ -135,17 +127,10 @@ each from the host, and puts the board's settings back. Both log in with the
 password the harness set on the first login; on a board with its own, pass it
 as `MMU_BOARD_PASSWORD`.
 
-`./run.sh --test`, and so `--all`, runs all of them in that order: the
-suite, the extra tests, then the two network ones if `WIFI_SSID` and
-`WIFI_PASS` say which network to join (`build/board-wifi.py` joins it over the
-console; without them they are reported as skipped, not passed), then the
-soak, `SOAK_ROUNDS` rounds, 20 by default. The summary at the end names each
-part.
-
 All of them answer the first login themselves, with the password
-`esp32s3-board-test` and SSH. `./run.sh` runs `build/factory-login.py PORT`
-at the end, which puts back `changeme123` and nothing listening, so the next
-console login asks again; after running a script by hand, run it by hand too.
+`esp32s3-board-test` and SSH. Run `build/factory-login.py PORT` at the end: it
+puts back `changeme123` and nothing listening, so the next console login asks
+again.
 
 The fork backend is built by `experiments/mmu-poc/fork/build-kernel-reclaim.sh`
 with the page-set exchange on; `FORK_SWAP_BANKS=0` builds the copying model.
@@ -205,7 +190,6 @@ to the factory state before retrying, which is faster than the full image and
 leaves the kernel and rootfs untouched:
 
 ```sh
-./flash.sh --backup somewhere/private     # first, if the board has data on it
 esptool --chip esp32s3 --port YOUR_COM_ADAPTER \
     --before default_reset --after hard_reset \
     write_flash 0xd0000 ARTIFACTS/etc.jffs2 0xcc0000 ARTIFACTS/home.jffs2
@@ -232,15 +216,6 @@ test an external WiFi connection or establish isolation from malicious code.
 
 ## Verification status
 
-The clean build of `ee9e06d5a4634325376dc33d3a149d09580cf1fb` passed all 26
-hardware checks on 2026-09-06, including a factory first boot in 19.08 seconds.
-The exact 16 MiB image SHA256 is
-`e0a066fc66eb929b13f36c3a77278aa647361c2073aadcb210df6c30054b55b7`.
-See the [verification record](verification/2026-09-06.md) and its archived
-machine-readable results for scope and limitations. This result applies to
-that artifact, not automatically to future code changes or other profiles.
-The committed `images/` are the 0.9.1 release, a clean `./run.sh` build of
-`71244b2` on the release branch. The board suite, the extra tests, the soak,
-SSH and the network tests under `verification/2026-10-05-clean-*` ran on
-those exact bytes ([record](verification/2026-10-05-fix-22.md)); what came
-after that commit is tests and docs only.
+The measurements of the base project are in
+[its repository](https://github.com/paulneja/Linux-on-esp32-S3/tree/979acc45629e985b757735e8222dbedf3aa5f1e1/build/verification).
+They belong to its images, not to T-Linux.

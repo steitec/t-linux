@@ -11,8 +11,7 @@ the T-Deck. Not supported: LoRa, the microphone, music, GPS.
 
 > [!CAUTION]
 > This writes the whole chip: the old firmware, `/etc` and the internal
-> `/home` are gone. An SD card is not touched. `flash.sh` and the files in
-> `images/` are for a plain ESP32-S3 board, not for the T-Deck.
+> `/home` are gone. An SD card is not touched.
 
 1. Build the image, see [build/README.md](build/README.md). It is
    `artifacts/linux-esp32s3-native-full.bin` in the directory of the build.
@@ -22,6 +21,19 @@ the T-Deck. Not supported: LoRa, the microphone, music, GPS.
 ```sh
 esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 linux-esp32s3-native-full.bin
 ```
+
+### Update
+
+To keep your settings and files, write only the kernel and the programs. Both
+files are in the same directory as the image. Switch the T-Deck off with
+`poweroff` first.
+
+```sh
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x140000 xipImage 0x540000 rootfs.cramfs
+```
+
+Changes to the start scripts in `/etc/init.d` are not part of this, only of the
+complete image.
 
 ## First start
 
@@ -150,5 +162,5 @@ read the display.
 - **The menu does not open:** log in on the display first. A login over SSH
   does not count.
 - **No beep:** `beep volume` may say `off`.
-- Everything that is not about the T-Deck: [LINUX-ON-ESP32-S3.md](LINUX-ON-ESP32-S3.md)
-  and [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+- Everything that is not about the T-Deck: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+  and [Linux-on-esp32-S3](https://github.com/paulneja/Linux-on-esp32-S3).

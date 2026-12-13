@@ -212,10 +212,7 @@ sync is automatic.
 
 ## Building it
 
-`images/` on this branch is deliberately **not** updated: it still holds the
-stable `0.3` binaries from `main`, so nothing here can be flashed by accident.
-Build from source (see DEVELOPMENT.md), then `./make-images.sh`, and mind the
-landmine check above before flashing.
+See [build/README.md](build/README.md).
 
 ## Files
 
@@ -225,4 +222,3 @@ landmine check above before flashing.
 | `new-files/board/.../patches/linux/03-kernel-ble-prov.patch` | `/dev/esp-ble` misc device + driver hooks |
 | `new-files/board/.../rootfs_overlay/usr/sbin/ble-wifi-setup` | the provisioning dialog |
 | `new-files/board/.../rootfs_overlay/etc/init.d/S46blewifi` | starts it at boot |
-| `kernel-driver-esp32-ng/esp_ble_prov.c` | readable copy of the kernel driver |

@@ -217,4 +217,3 @@ echo "Done. images/ now holds:"
 ls -1sh "$OUT" | sed 's/^/    /'
 echo
 echo "sha256  $(sha256sum "$OUT/linux-esp32s3-native-full.bin" | cut -d' ' -f1)"
-echo "Flash it with:  ./flash.sh --erase"
