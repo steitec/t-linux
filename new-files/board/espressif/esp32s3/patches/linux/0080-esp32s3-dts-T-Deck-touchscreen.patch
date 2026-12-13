@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 11:30:00 +0100
+Subject: [PATCH] esp32s3 dts: T-Deck touchscreen
+
+GT911 on the I2C bus of the keyboard, interrupt on GPIO 16, no reset line.
+---
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -53,6 +53,29 @@
+ 			compatible = "lilygo,t-deck-keyboard";
+ 			reg = <0x55>;
+ 		};
++
++		/*
++		 * GT911. The level of its interrupt pin at power-on decides
++		 * on the address, the other one just does not answer.
++		 * Portrait panel: x = raw y, y = 239 - raw x.
++		 */
++		touchscreen@5d {
++			compatible = "goodix,gt911";
++			reg = <0x5d>;
++			interrupt-parent = <&gpio0>;
++			interrupts = <16 IRQ_TYPE_EDGE_RISING>;
++			touchscreen-inverted-x;
++			touchscreen-swapped-x-y;
++		};
++
++		touchscreen@14 {
++			compatible = "goodix,gt911";
++			reg = <0x14>;
++			interrupt-parent = <&gpio0>;
++			interrupts = <16 IRQ_TYPE_EDGE_RISING>;
++			touchscreen-inverted-x;
++			touchscreen-swapped-x-y;
++		};
+ 	};
+ };
+ 
+@@ -71,6 +94,7 @@
+ 			PIN(11) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT DC */
+ 			PIN(42) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT backlight */
+ 			PIN(4) FUN_SEL(1)			/* battery, analog */
++			PIN(16) (FUN_SEL(1) | FUN_IE)		/* touch interrupt */
+ 			PIN(3) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* trackball up */
+ 			PIN(15) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* down */
+ 			PIN(1) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* left */
