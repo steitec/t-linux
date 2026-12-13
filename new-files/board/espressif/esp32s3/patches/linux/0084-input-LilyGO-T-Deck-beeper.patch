@@ -1,0 +1,378 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:00:00 +0100
+Subject: [PATCH] input: LilyGO T-Deck beeper
+
+The speaker as the bell of the console, without DMA and ALSA.
+---
+--- a/arch/xtensa/boot/dts/esp32s3.dtsi
++++ b/arch/xtensa/boot/dts/esp32s3.dtsi
+@@ -52,6 +52,13 @@
+ 			enable-gpios = <&clk_gpio1 9 0>;
+ 		};
+ 
++		ledc_clk: ledc_clk {
++			#clock-cells = <0>;
++			compatible = "gpio-gate-clock";
++			clocks = <&clk 0>;
++			enable-gpios = <&clk_gpio0 11 0>;
++		};
++
+ 		spi2_clk: spi2_clk {
+ 			#clock-cells = <0>;
+ 			compatible = "gpio-gate-clock";
+--- a/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
++++ b/arch/xtensa/boot/dts/esp32s3-devkit-c1.dts
+@@ -28,6 +28,15 @@
+ 		       0x60038024 0x4>;		/* USB frame number */
+ 	};
+ 
++	beeper@60019000 {
++		compatible = "lilygo,t-deck-beeper";
++		reg = <0x60019000 0x100>;		/* LED PWM */
++		clocks = <&ledc_clk>;
++		resets = <&reset 11>;
++		pinctrl-0 = <&beeper_pins &beeper_out>;
++		pinctrl-names = "default";
++	};
++
+ 	poweroff@60008000 {
+ 		compatible = "lilygo,t-deck-poweroff";
+ 		reg = <0x60008000 0x140		/* RTC_CNTL */
+@@ -91,6 +100,12 @@
+ 			PIN(2) (FUN_SEL(1) | FUN_IE | FUN_WPU)	/* right */
+ 			PIN(0) (FUN_SEL(1) | FUN_IE | FUN_WPU)>;	/* click */
+ 	};
++	beeper_pins: beeper_pins {
++		pinctrl-single,pins = <
++			PIN(7) (FUN_SEL(1) | FUN_DRV_20MA)	/* BCLK */
++			PIN(5) (FUN_SEL(1) | FUN_DRV_20MA)	/* LRC */
++			PIN(6) (FUN_SEL(1) | FUN_DRV_20MA)>;	/* DIN */
++	};
+ 	spi2_pins: spi2_pins {
+ 		pinctrl-single,pins = <
+ 			PIN(12) (FUN_SEL(1) | FUN_DRV_20MA)	/* TFT CS */
+@@ -118,6 +133,12 @@
+ &gpio_out_mux {
+ 	status = "ok";
+ 
++	beeper_out: beeper_out {
++		pinctrl-single,pins = <
++			GPIO_FUNC_OUT_SEL(7) 73		/* LEDC channel 0 */
++			GPIO_FUNC_OUT_SEL(5) 74		/* 1 */
++			GPIO_FUNC_OUT_SEL(6) 75>;	/* 2 */
++	};
+ 	spi2_out: spi2_out {
+ 		pinctrl-single,pins = <
+ 			GPIO_FUNC_OUT_SEL(12) 110	/* FSPICS0 */
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -993,4 +993,11 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called stpmic1_onkey.
+ 
++config INPUT_TDECK_BEEP
++	bool "LilyGO T-Deck beeper"
++	depends on OF && COMMON_CLK
++	help
++	  Say Y here for the speaker of the LilyGO T-Deck as a beeper. It
++	  rings the bell of the console. It plays no music.
++
+ endif
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -95,3 +95,4 @@
+ obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
+ obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
+ obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
++obj-$(CONFIG_INPUT_TDECK_BEEP)		+= tdeck-beep.o
+--- /dev/null
++++ b/drivers/input/misc/tdeck-beep.c
+@@ -0,0 +1,287 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Beeper of the LilyGO T-Deck: a MAX98357A amplifier with an I2S input.
++ *
++ * The I2S unit would need DMA. A constant sample can be made with three
++ * channels of the LED PWM as well: one is the bit clock, one the word select,
++ * and one a single pulse per sample, high from one bit to another. A timer
++ * turns the sign of the sample around, which gives a square wave. Between the
++ * tones the clock is off, and with it the amplifier.
++ */
++
++#include <linux/bits.h>
++#include <linux/clk.h>
++#include <linux/hrtimer.h>
++#include <linux/input.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++#include <linux/spinlock.h>
++
++#define CH_CONF0(n)		((n) * 0x14)
++#define  CH_TIMER(n)		(n)
++#define  CH_OUT_EN		BIT(2)
++#define  CH_UPDATE		BIT(4)
++#define CH_HPOINT(n)		((n) * 0x14 + 0x04)
++#define CH_DUTY(n)		((n) * 0x14 + 0x08)	/* 1/16 ticks */
++#define CH_CONF1(n)		((n) * 0x14 + 0x0c)
++#define  CH_NO_FADE		(BIT(30) | BIT(20) | BIT(10))
++#define  CH_DUTY_START		BIT(31)
++#define TIMER_CONF(n)		((n) * 8 + 0xa0)
++#define  TIMER_BITS(n)		(n)
++#define  TIMER_DIV(n)		((n) << 4)		/* 1/256 */
++#define  TIMER_RESET		BIT(23)
++#define  TIMER_UPDATE		BIT(25)
++#define LEDC_CONF		0xd0
++#define  LEDC_XTAL		3
++#define  LEDC_CLK_EN		BIT(31)
++
++/* each with the timer and the PWM channel of this number */
++enum { BCLK, LRC, DIN, SIGNALS };
++
++/*
++ * 16 kHz, two samples of 16 bits, 8 ticks per bit: 40 MHz / 4.096 MHz. The
++ * highest bit comes one bit after the edge of the word select.
++ */
++#define CLK_DIV			2500
++#define BIT_TICKS		8
++#define SAMPLE_TICKS		(16 * BIT_TICKS)
++
++#define BELL_HZ			1000
++#define MIN_HZ			20
++#define MAX_HZ			5000	/* two interrupts per period */
++#define MAX_VOLUME		8	/* 6 dB each */
++#define LOW_VOLUME		4
++
++struct tdeck_beep {
++	void __iomem *regs;
++	struct clk *clk;
++	struct hrtimer timer;
++	spinlock_t lock;		/* everything below and the registers */
++	unsigned int hz;		/* 0: silent */
++	bool running;
++	bool high;
++	unsigned int volume;
++};
++
++static void beep_pwm(struct tdeck_beep *beep, int n, u32 from, u32 to)
++{
++	writel(from, beep->regs + CH_HPOINT(n));
++	writel((to - from) << 4, beep->regs + CH_DUTY(n));
++	writel(CH_NO_FADE | CH_DUTY_START, beep->regs + CH_CONF1(n));
++	writel(CH_TIMER(n) | CH_OUT_EN | CH_UPDATE, beep->regs + CH_CONF0(n));
++}
++
++/*
++ * With the bits below n set the sample is 2^n, nearly, and with the others
++ * -2^n. The lowest bit is left out, it belongs to the next sample already.
++ */
++static void beep_level(struct tdeck_beep *beep)
++{
++	u32 border = (17 - (6 + beep->volume)) * BIT_TICKS;
++
++	if (beep->high)
++		beep_pwm(beep, DIN, border, SAMPLE_TICKS);
++	else
++		beep_pwm(beep, DIN, BIT_TICKS, border);
++}
++
++static void beep_start(struct tdeck_beep *beep)
++{
++	static const u32 bits[SIGNALS] = { [BCLK] = 3, [LRC] = 8, [DIN] = 7 };
++	int i;
++
++	writel(LEDC_CLK_EN | LEDC_XTAL, beep->regs + LEDC_CONF);
++	for (i = 0; i < SIGNALS; i++)
++		writel(TIMER_UPDATE | TIMER_RESET | TIMER_DIV(CLK_DIV) |
++		       TIMER_BITS(bits[i]), beep->regs + TIMER_CONF(i));
++
++	beep_pwm(beep, BCLK, 0, BIT_TICKS / 2);
++	beep_pwm(beep, LRC, SAMPLE_TICKS, 2 * SAMPLE_TICKS);
++	beep_pwm(beep, DIN, 0, 0);
++
++	/* together, far closer than half a bit */
++	for (i = 0; i < SIGNALS; i++)
++		writel(TIMER_UPDATE | TIMER_DIV(CLK_DIV) | TIMER_BITS(bits[i]),
++		       beep->regs + TIMER_CONF(i));
++}
++
++/* The counters run on without the clock of the registers. */
++static void beep_silence(struct tdeck_beep *beep)
++{
++	int i;
++
++	for (i = 0; i < SIGNALS; i++) {
++		writel(TIMER_UPDATE | TIMER_RESET | TIMER_DIV(CLK_DIV) |
++		       TIMER_BITS(1), beep->regs + TIMER_CONF(i));
++		writel(CH_TIMER(i) | CH_UPDATE, beep->regs + CH_CONF0(i));
++	}
++	readl(beep->regs + LEDC_CONF);
++}
++
++static enum hrtimer_restart beep_timer(struct hrtimer *timer)
++{
++	struct tdeck_beep *beep = container_of(timer, struct tdeck_beep, timer);
++	unsigned long flags;
++	bool running;
++
++	spin_lock_irqsave(&beep->lock, flags);
++	running = beep->hz && beep->volume;
++	if (running) {
++		beep->high = !beep->high;
++		beep_level(beep);
++		hrtimer_forward_now(timer, NSEC_PER_SEC / (2 * beep->hz));
++	} else {
++		beep_silence(beep);
++		clk_disable(beep->clk);
++		beep->running = false;
++	}
++	spin_unlock_irqrestore(&beep->lock, flags);
++
++	return running ? HRTIMER_RESTART : HRTIMER_NORESTART;
++}
++
++static int beep_event(struct input_dev *input, unsigned int type,
++		      unsigned int code, int value)
++{
++	struct tdeck_beep *beep = input_get_drvdata(input);
++	unsigned long flags;
++	bool start;
++
++	if (type != EV_SND || (code != SND_BELL && code != SND_TONE))
++		return -EINVAL;
++	if (code == SND_BELL && value)
++		value = BELL_HZ;
++	if (value)
++		value = clamp(value, MIN_HZ, MAX_HZ);
++
++	spin_lock_irqsave(&beep->lock, flags);
++	beep->hz = value;
++	/* the timer ends it */
++	start = value && beep->volume && !beep->running &&
++		!clk_enable(beep->clk);
++	if (start) {
++		beep->running = true;
++		beep_start(beep);
++	}
++	spin_unlock_irqrestore(&beep->lock, flags);
++
++	if (start)
++		hrtimer_start(&beep->timer, 0, HRTIMER_MODE_REL);
++	return 0;
++}
++
++static ssize_t volume_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct tdeck_beep *beep = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%u\n", beep->volume);
++}
++
++static ssize_t volume_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct tdeck_beep *beep = dev_get_drvdata(dev);
++	unsigned int volume;
++	int ret;
++
++	ret = kstrtouint(buf, 0, &volume);
++	if (ret)
++		return ret;
++	if (volume > MAX_VOLUME)
++		return -EINVAL;
++	WRITE_ONCE(beep->volume, volume);
++	return count;
++}
++static DEVICE_ATTR_RW(volume);
++
++static struct attribute *beep_attrs[] = {
++	&dev_attr_volume.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(beep);
++
++static void beep_stop(void *data)
++{
++	struct tdeck_beep *beep = data;
++	unsigned long flags;
++
++	spin_lock_irqsave(&beep->lock, flags);
++	beep->hz = 0;
++	spin_unlock_irqrestore(&beep->lock, flags);
++	hrtimer_cancel(&beep->timer);
++	if (beep->running) {
++		beep_silence(beep);
++		clk_disable(beep->clk);
++	}
++}
++
++static int beep_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct reset_control *reset;
++	struct tdeck_beep *beep;
++	struct input_dev *input;
++	int ret;
++
++	beep = devm_kzalloc(dev, sizeof(*beep), GFP_KERNEL);
++	input = devm_input_allocate_device(dev);
++	if (!beep || !input)
++		return -ENOMEM;
++
++	beep->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(beep->regs))
++		return PTR_ERR(beep->regs);
++	beep->clk = devm_clk_get_prepared(dev, NULL);
++	if (IS_ERR(beep->clk))
++		return dev_err_probe(dev, PTR_ERR(beep->clk), "clock\n");
++	reset = devm_reset_control_get_exclusive(dev, NULL);
++	if (IS_ERR(reset))
++		return dev_err_probe(dev, PTR_ERR(reset), "reset\n");
++
++	beep->volume = LOW_VOLUME;
++	spin_lock_init(&beep->lock);
++	hrtimer_setup(&beep->timer, beep_timer, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
++	platform_set_drvdata(pdev, beep);
++
++	ret = clk_enable(beep->clk);
++	if (ret)
++		return ret;
++	reset_control_assert(reset);
++	reset_control_deassert(reset);
++	clk_disable(beep->clk);
++
++	ret = devm_add_action_or_reset(dev, beep_stop, beep);
++	if (ret)
++		return ret;
++
++	input->name = "T-Deck beeper";
++	input->id.bustype = BUS_HOST;
++	input->event = beep_event;
++	input_set_capability(input, EV_SND, SND_BELL);
++	input_set_capability(input, EV_SND, SND_TONE);
++	input_set_drvdata(input, beep);
++	return input_register_device(input);
++}
++
++static const struct of_device_id beep_of_match[] = {
++	{ .compatible = "lilygo,t-deck-beeper" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, beep_of_match);
++
++static struct platform_driver beep_driver = {
++	.probe = beep_probe,
++	.driver = {
++		.name = "tdeck-beep",
++		.of_match_table = beep_of_match,
++		.dev_groups = beep_groups,
++	},
++};
++module_platform_driver(beep_driver);
++
++MODULE_DESCRIPTION("LilyGO T-Deck beeper");
++MODULE_LICENSE("GPL");

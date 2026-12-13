@@ -103,6 +103,15 @@ int main(void)
 	check_values(S_BRIGHTNESS, (int[]){ 5, 8, -1 });
 	check_values(S_KEYS, (int[]){ 0, 40, 255, 0, -1 });
 	check_values(S_KEYS, (int[]){ 120, 255, -1 });
+	check_values(S_BEEP, (int[]){ 0, 4, 8, 0, -1 });
+	check_values(S_BEEP, (int[]){ 6, 8, -1 });
+
+	page = MAIN;
+	make_tiles();
+	assert(tile_count == T_CLOSE + 1 && tile_count <= MAX_TILES);
+	assert(!strcmp(tiles[T_CLOSE].name, "Close") &&
+	       !strcmp(tiles[T_POWER].name, "Power off") &&
+	       !strcmp(tiles[T_BEEP].name, "Beep"));
 
 	assert(program("Top=top\n", &p) && !strcmp(p.name, "Top") &&
 	       !strcmp(p.command, "top"));

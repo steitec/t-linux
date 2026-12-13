@@ -4,7 +4,7 @@
  *
  * Waits for KEY_MENU, the trackball held down, and then shows the menu on a
  * console of its own over whatever is running. The settings are made with the
- * commands "display" and "wifi". A program runs on a third console, as the
+ * commands "display", "beep" and "wifi". A program runs on a third console, as the
  * user who is logged in on the display; nobody logged in, no menu.
  */
 #define _GNU_SOURCE
@@ -50,11 +50,12 @@
 #define PROGRAMS_DEFAULT "/usr/share/t-linux/menu.conf"
 #define BRIGHTNESS	"/sys/class/backlight/fb_st7789v/brightness"
 #define KEY_LIGHT	"/sys/class/leds/tdeck::kbd_backlight/brightness"
+#define BEEP		"/sys/devices/platform/60019000.beeper/volume"
 #define RADIO		"/sys/class/net/espsta0/radio"
 
 enum page { MAIN, PROGRAM_LIST, CONFIRM, GOODBYE };
-enum { T_WIFI, T_TIMEOUT, T_BRIGHTNESS, T_KEYS, T_PROGRAMS, T_POWER, T_CLOSE };
-enum { S_TIMEOUT, S_BRIGHTNESS, S_KEYS, SETTING_COUNT };
+enum { T_WIFI, T_TIMEOUT, T_BRIGHTNESS, T_KEYS, T_BEEP, T_PROGRAMS, T_POWER, T_CLOSE };
+enum { S_TIMEOUT, S_BRIGHTNESS, S_KEYS, S_BEEP, SETTING_COUNT };
 
 struct program {
 	char name[21];
@@ -73,10 +74,10 @@ static int tile_count, selected;
 static enum page page;
 
 static int settings[SETTING_COUNT];
-static int changed[SETTING_COUNT];	/* "display" has to be told */
+static int changed[SETTING_COUNT];	/* the command has to be run */
 static int radio_on;
 
-static pid_t wifi_pid, display_pid, program_pid;
+static pid_t wifi_pid, setting_pid, program_pid;
 static char program_name[21];
 static long long program_start;
 
@@ -128,8 +129,9 @@ static int next_value(int setting, int now)
 		[S_TIMEOUT] = { 1, 3, 5, 10, 0 },
 		[S_BRIGHTNESS] = { 4, 8, 12, 16 },
 		[S_KEYS] = { 0, 40, 255 },
+		[S_BEEP] = { 0, 4, 8 },
 	};
-	static const int length[SETTING_COUNT] = { 5, 4, 3 };
+	static const int length[SETTING_COUNT] = { 5, 4, 3, 3 };
 	int i;
 
 	if (setting == S_TIMEOUT && !now)
@@ -262,6 +264,8 @@ static void read_settings(void)
 		settings[S_BRIGHTNESS] = read_number(BRIGHTNESS, 16);
 	if (!changed[S_KEYS])
 		settings[S_KEYS] = read_number(KEY_LIGHT, 0);
+	if (!changed[S_BEEP])
+		settings[S_BEEP] = read_number(BEEP, 0);
 	radio_on = read_number(RADIO, 0);
 }
 
@@ -292,6 +296,8 @@ static void make_tiles(void)
 		snprintf(value, sizeof(value), "%d", n);
 		add_tile("Key light", !n ? "off" : n == 40 ? "low" :
 				      n == 255 ? "high" : value);
+		n = settings[S_BEEP];
+		add_tile("Beep", !n ? "off" : n <= 4 ? "low" : "high");
 		add_tile("Programs", program_pid ? program_name : "");
 		add_tile("Power off", "");
 		add_tile("Close", "");
@@ -434,15 +440,21 @@ static void send_settings(void)
 	char value[8];
 	int i;
 
-	for (i = 0; i < SETTING_COUNT && !display_pid; i++) {
+	for (i = 0; i < SETTING_COUNT && !setting_pid; i++) {
 		if (!changed[i])
 			continue;
 		changed[i] = 0;
 		snprintf(value, sizeof(value), "%d", settings[i]);
-		display_pid = i == S_BRIGHTNESS ?
-			start_command("/usr/bin/display", value, NULL) :
-			start_command("/usr/bin/display", i == S_KEYS ?
-				      "keys" : "timeout", value);
+		if (i == S_BRIGHTNESS)
+			setting_pid = start_command("/usr/bin/display", value,
+						    NULL);
+		else if (i == S_BEEP)	/* plays it too */
+			setting_pid = start_command("/usr/bin/beep", "volume",
+						    value);
+		else
+			setting_pid = start_command("/usr/bin/display",
+						    i == S_KEYS ? "keys" :
+						    "timeout", value);
 	}
 }
 
@@ -633,8 +645,8 @@ static void reap(void)
 			wifi_pid = 0;
 			radio_on = read_number(RADIO, 0);
 			draw(0);
-		} else if (pid == display_pid) {
-			display_pid = 0;
+		} else if (pid == setting_pid) {
+			setting_pid = 0;
 		}
 	}
 	send_settings();
@@ -693,6 +705,9 @@ static void activate(int i)
 		break;
 	case T_KEYS:
 		change(S_KEYS);
+		break;
+	case T_BEEP:
+		change(S_BEEP);
 		break;
 	case T_PROGRAMS:
 		read_programs();

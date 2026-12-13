@@ -524,7 +524,15 @@ class StartTests(Base):
             ('/run/', f'{self.dir}/'), ('/etc/bootlog/verbose', self.dir / 'verbose'),
             ('/proc/sys/kernel/printk', self.dir / 'printk'),
             ('/proc/mounts', self.dir / 'mounts')])
+        beeps = self.dir / 'beeps'
+        beeps.unlink(missing_ok=True)
+        self.fake('beep', f'echo "$*" >> {beeps}')
         subprocess.run([SH, str(script), 'start'], check=True, timeout=20, env=self.env)
+        for _ in range(50):     # it runs in the background
+            if beeps.exists() and beeps.read_text():
+                break
+            time.sleep(0.02)
+        self.assertEqual(beeps.read_text(), '2400 120\n')
         return (self.dir / 'issue').read_text(), (self.dir / 'printk').read_text().strip()
 
     def test_the_picture_fits_the_display(self):
@@ -553,6 +561,7 @@ class DisplayTests(Base):
         self.tty = self.dir / 'tty1'
         self.line = self.dir / 'line'
         self.fake('start-stop-daemon', f'echo "ssd $*" >> {self.log}')
+        self.fake('beep', f'echo "beep $*" >> {self.log}')
         self.script = self.install('usr/bin/display', [
             ('/sys/class/graphics/fb0/status', self.line),
             ('/etc/display.conf', self.conf), ('/dev/tty1', self.tty),
@@ -598,9 +607,11 @@ class DisplayTests(Base):
     def test_the_menu_starts_with_the_board_only(self):
         self.display('apply')
         self.assertIn('-x /usr/sbin/tmenu', self.calls())
+        self.assertIn('beep apply', self.calls())
         self.log.write_text('')
         self.assertEqual(self.display('8').returncode, 0)
         self.assertNotIn('tmenu', self.calls())
+        self.assertNotIn('beep', self.calls())
 
     def test_an_active_trigger_is_not_set_again(self):
         trigger = self.sys / 'keys/trigger'

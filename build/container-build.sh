@@ -139,6 +139,7 @@ userspace() {
     bash "$exp/programs/build-mke2fs.sh"
     bash "$exp/programs/build-statusbar.sh"
     bash "$exp/programs/build-tmenu.sh"
+    bash "$exp/programs/build-beep.sh"
     bash "$exp/programs/build-process-tools.sh"
     bash "$exp/programs/make-image.sh"
     bash "$exp/programs/compact-image.sh"
