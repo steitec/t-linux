@@ -32,9 +32,11 @@ visible that the T-Deck is working, and the login should look like T-Linux.
 before the login on display and USB, and no kernel lines in the login.
 
 **Result 2026-12-13:** display on after 3.9 s, login after 24 s (26 s before).
-Not counting the free space did not save the 11 s that it seemed to take: about
-6 s now pass between the SD card and cron. Presumably the WiFi connection in
-the background takes the CPU; not examined yet.
+Not counting the free space saved little. 6 s went by between the SD card and
+cron: every program costs 0.1 s to start, and `ifup` ran at the same time
+(S49display and S50crond: 2.9 s alone, 5.8 s next to it). Now the network
+starts last and S50crond checks its directories with one call: login after
+18.7 s, the WiFi connects after that.
 
 **Pitfall:** the shell runs without an MMU. `tee < fifo &` hangs there, because
 the shell stands still until the child has opened the FIFO. Host shells do not

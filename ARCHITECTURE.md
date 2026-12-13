@@ -55,7 +55,7 @@ this edition exists at all.
    → `wpa_supplicant` on `espsta0` (via `/etc/network/interfaces`, joining the
    WiFi set with the interactive `wifi` command or `wifi connect "SSID" "PASS"`).
    That step runs in the **background** so it does not hold the login prompt
-   (see `S40network`); its output goes to `/var/log/network.log`. With no
+   (see `S60network`); its output goes to `/var/log/network.log`. With no
    network chosen yet there is no `/etc/wpa_supplicant.conf`, so
    `wpa_supplicant` exits and that log records the failure — the expected state
    of a freshly flashed board, not a fault.

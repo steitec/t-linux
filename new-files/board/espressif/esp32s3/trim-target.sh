@@ -25,6 +25,9 @@ if [ -L "$1/var/log" ]; then
 	ln -s ../run/log "$1/var/log"
 fi
 
+# The overlay starts the network later, as S60network.
+rm -f "$1/etc/init.d/S40network"
+
 # swapon/swapoff cannot work: CONFIG_SWAP depends on an MMU and this kernel is
 # NOMMU, so both inittab lines are a guaranteed failing fork+exec per boot.
 if [ -f "$1/etc/inittab" ]; then

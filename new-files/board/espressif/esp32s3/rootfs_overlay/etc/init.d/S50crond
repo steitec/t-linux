@@ -3,7 +3,10 @@ set -e
 case "${1:-}" in
     start)
         [ ! -e /etc/cron/disabled ] || exit 0
-        /usr/sbin/cron-setup --prepare
+        # every program costs 0.1 s: ask once, and only set up what is not right
+        [ "$(stat -c '%u %a %F' /etc/cron /etc/cron/crontabs 2>/dev/null)" = \
+"0 711 directory
+0 700 directory" ] || /usr/sbin/cron-setup --prepare
         if start-stop-daemon -K -t -q -p /var/run/crond.pid -n crond; then exit 0; fi
         export SHELL=/bin/sh PATH=/usr/bin:/bin:/usr/sbin:/sbin
         /usr/sbin/crond -b -l 8 -c /etc/cron/crontabs

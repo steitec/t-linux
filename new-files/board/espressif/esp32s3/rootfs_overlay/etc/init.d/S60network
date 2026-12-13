@@ -1,5 +1,8 @@
 #!/bin/sh
 
+# After the other services: started together they take twice as long, and the
+# login would have to wait for it.
+
 LOG=/var/log/network.log
 RADIO=/sys/class/net/espsta0/radio
 OFF=/etc/wifi-off

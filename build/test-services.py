@@ -489,6 +489,34 @@ class StartTests(Base):
         self.assertLess(time.monotonic() - begin, 8)
         self.assertIn('two', (self.dir / 'boot.log').read_text())
 
+    def cron(self, stat):
+        self.fake('stat', f'printf "{stat}"')
+        self.fake('cron-setup', f'echo "setup $*" >> {self.log}')
+        self.fake('crond', f'echo crond >> {self.log}')
+        self.fake('start-stop-daemon', f'grep -q ^crond {self.log}')
+        script = self.install('etc/init.d/S50crond', [
+            ('/etc/cron/disabled', self.dir / 'disabled'),
+            ('/usr/sbin/cron-setup', 'cron-setup'), ('/usr/sbin/crond', 'crond'),
+            ('export SHELL=/bin/sh PATH=/usr/bin:/bin:/usr/sbin:/sbin', '')])
+        result = self.run_script(script, 'start')
+        self.assertIn('Starting cron: OK', result.stdout, result.stderr)
+        return self.calls()
+
+    def test_cron_is_set_up_only_when_something_is_wrong(self):
+        self.assertNotIn('setup', self.cron(r'0 711 directory\n0 700 directory\n'))
+        self.log.write_text('')
+        self.assertIn('setup --prepare', self.cron(r'0 711 directory\n'))
+        self.log.write_text('')
+        self.assertIn('setup --prepare',
+                      self.cron(r'0 711 directory\n0 755 directory\n'))
+        self.log.write_text('')
+        self.assertIn('setup --prepare',
+                      self.cron(r'0 711 symbolic link\n0 700 directory\n'))
+
+    def test_the_network_starts_after_the_services(self):
+        names = sorted(p.name for p in (OVERLAY / 'etc/init.d').glob('S*'))
+        self.assertEqual(names[-2:], ['S60network', 'S99login'])
+
     def login(self, mounts=''):
         (self.dir / 'mounts').write_text(mounts)
         script = self.install('etc/init.d/S99login', [
