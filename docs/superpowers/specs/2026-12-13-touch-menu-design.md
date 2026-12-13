@@ -35,14 +35,16 @@ program on its own console.
 2. *Trackball:* Enter is sent when the button is released. After 1 s the driver
    sends KEY_MENU instead. With the display off a click only wakes it.
 3. *Menu* (`tmenu`): waits without using the CPU until KEY_MENU arrives, shows
-   tty2, returns to the previous console when closed. It has the trackball and
-   touch to itself while it is open. Closes after 30 s without input.
+   tty2, returns to the previous console when closed. Trackball and keyboard
+   reach it as keys of its console. Closes after 30 s without input.
 4. *Settings* are made with the existing commands `wifi`, `display`, `poweroff`.
    A tap goes to the next value: screen off 1, 3, 5, 10 min, never; brightness
    4, 8, 12, 16; key light off, low, high. Power off asks first.
 5. *Programs* come from `/etc/menu.conf`, one `Name=command` per line. They run
-   on tty2 as the user who is logged in on the display, then the menu is back.
-   Delivered with: top, nano, MicroPython, shell.
+   on tty3 as the user who is logged in on the display, one at a time, then the
+   menu is back. Holding the trackball opens the menu over them too. Without
+   the file `/usr/share/t-linux/menu.conf` is used: top, nano, MicroPython,
+   shell.
 
 **Calls made here**
 - The menu opens only while somebody is logged in on the display. Whoever that

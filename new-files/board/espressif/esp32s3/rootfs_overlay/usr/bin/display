@@ -7,6 +7,7 @@ KEYS=/sys/class/leds/tdeck::kbd_backlight
 TTY=/dev/tty1
 LINE=/sys/class/graphics/fb0/status
 PIDFILE=/run/statusbar.pid
+MENUPID=/run/tmenu.pid
 
 BRIGHTNESS=16
 KEYLIGHT=40
@@ -73,7 +74,9 @@ case "${1:-}" in
 	echo "status line $STATUS" ;;
 apply)
 	need_root
-	apply ;;
+	apply
+	# the menu, opened by holding the trackball
+	start-stop-daemon -S -q -b -m -p "$MENUPID" -x /usr/sbin/tmenu || : ;;
 off)
 	need_root
 	echo 1 > /sys/class/graphics/fb0/blank ;;

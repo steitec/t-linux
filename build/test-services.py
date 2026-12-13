@@ -595,6 +595,13 @@ class DisplayTests(Base):
         self.assertIn('BRIGHTNESS=9', self.conf.read_text())
         self.assertIn('status line off', self.display().stdout)
 
+    def test_the_menu_starts_with_the_board_only(self):
+        self.display('apply')
+        self.assertIn('-x /usr/sbin/tmenu', self.calls())
+        self.log.write_text('')
+        self.assertEqual(self.display('8').returncode, 0)
+        self.assertNotIn('tmenu', self.calls())
+
     def test_an_active_trigger_is_not_set_again(self):
         trigger = self.sys / 'keys/trigger'
         trigger.write_text('none [backlight] mmc0\n')
