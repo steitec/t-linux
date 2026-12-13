@@ -22,7 +22,12 @@ fi
 for i in /etc/init.d/S??*; do
 	[ -f "$i" ] || continue
 	case "$i" in
-	*.sh)	( trap - INT QUIT TSTP; set start; . "$i" ) ;;
+	*.sh)
+		(
+			trap - INT QUIT TSTP
+			set start
+			. "$i"
+		) ;;
 	*)	"$i" start ;;
 	esac
 done
