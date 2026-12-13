@@ -1,0 +1,9 @@
+{
+  "name": "T-Linux",
+  "version": "0.1.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "t-linux-v0.1.0-full.bin", "offset": 0 } ] }
+  ]
+}

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Linux Web Flasher</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    --bg: #12161D; --surface: #1B212B; --raised: #262E3A; --line: #2E3746;
+    --text: #E4E8EE; --muted: #8D97A8; --teal: #5DB0A8; --blue: #6B9BD1; --amber: #D6A55C; --rose: #D4807F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { color: var(--teal); font-weight: 600; margin: 0 0 4px; }
+  .version { color: var(--muted); margin: 0 0 24px; }
+  .intro { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; margin: 0 0 24px; }
+  .intro img { width: 420px; max-width: 100%; } /* half of the file: sharp text */
+  .intro ol { flex: 1 1 250px; margin: 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 0 0 24px; }
+  .card { background: var(--surface); border-radius: 12px; padding: 18px; border-top: 4px solid var(--accent); }
+  .card h2 { font-size: 18px; margin: 0 0 6px; color: var(--accent); }
+  .card p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+  .install { --accent: var(--teal); }
+  .update { --accent: var(--blue); }
+  esp-web-install-button button {
+    background: var(--accent); color: #10141A; border: 0; border-radius: 8px; padding: 10px 18px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .note { background: var(--surface); border-left: 4px solid var(--amber); border-radius: 8px; padding: 12px 16px; margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .unsupported { color: var(--rose); font-size: 14px; }
+  a { color: var(--teal); }
+  code { color: var(--text); }
+  ol { padding-left: 20px; color: var(--muted); }
+  li { margin: 0 0 6px; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>T-Linux Web Flasher</h1>
+  <p class="version">Version 0.1.0 · LilyGO T-Deck</p>
+
+  <div class="intro">
+    <img src="boot.gif" alt="T-Linux starts on the T-Deck">
+    <ol>
+      <li>Switch the T-Deck off. Hold the trackball down and connect it by USB or switch it on. The screen stays dark.</li>
+      <li>Click <b>Install</b> or <b>Update</b> and pick the serial port (often "USB JTAG/serial debug unit").</li>
+      <li>In the window that opens click <b>Install T-Linux</b>; the button has this name for an update too.</li>
+      <li>At "Erase device" leave the box <b>unticked</b> and click Next. Ticking it
+        deletes settings and files, for an update too.</li>
+      <li>Wait until it is done, a few minutes. Then switch the T-Deck off and on.</li>
+    </ol>
+  </div>
+
+  <div class="cards">
+    <div class="card install">
+      <h2>Install</h2>
+      <p>For the first time. <b>Replaces everything in the flash:</b> the firmware that is on it now, with its settings
+         and files. An SD card is not touched.</p>
+      <esp-web-install-button manifest="manifest-install.json">
+        <button slot="activate">Install T-Linux</button>
+        <span slot="unsupported" class="unsupported">Your browser cannot flash devices. Use Chrome or Edge on a desktop computer.</span>
+        <span slot="not-allowed" class="unsupported">The page must be opened over HTTPS.</span>
+      </esp-web-install-button>
+    </div>
+    <div class="card update">
+      <h2>Update</h2>
+      <p>Only if T-Linux is on the T-Deck already. Replaces Linux and its programs, keeps your settings, WiFi and files.
+         End T-Linux with <code>poweroff</code> before.</p>
+      <esp-web-install-button manifest="manifest-update.json">
+        <button slot="activate">Update T-Linux</button>
+        <span slot="unsupported" class="unsupported">Your browser cannot flash devices. Use Chrome or Edge on a desktop computer.</span>
+        <span slot="not-allowed" class="unsupported">The page must be opened over HTTPS.</span>
+      </esp-web-install-button>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>First start:</b> after about 20 seconds a short beep says that the login is ready. Log in as <code>root</code> with
+    the password <code>changeme123</code>; T-Linux then asks for a new one. <code>wifi</code> connects to a network.
+  </div>
+  <div class="note">
+    Flashing needs Chrome or Edge on a desktop computer (Web Serial).
+  </div>
+
+  <footer>
+    <a href="https://github.com/steitec/t-linux">Repository</a> ·
+    <a href="https://github.com/steitec/t-linux/wiki">Wiki</a> ·
+    <a href="https://github.com/steitec/t-linux/releases">Releases</a> ·
+    Flashing by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
+  </footer>
+</main>
+</body>
+</html>
