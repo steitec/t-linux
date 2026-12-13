@@ -33,11 +33,11 @@ static void format_status(char *line, size_t size, const struct state *s)
 	if (s->clock_ok)
 		snprintf(clock, sizeof(clock), "%02d:%02d", s->hour, s->minute);
 	if (s->charging)
-		strcpy(battery, "  l\x84" "dt");	/* CP437, the font's */
+		strcpy(battery, "  charging");
 	else if (s->percent >= 0)
 		snprintf(battery, sizeof(battery), "  %d%%", s->percent);
 	snprintf(line, size, "%s\tT-Linux\t%s%s", clock,
-		 s->wlan ? "WLAN" : "~WLAN~", battery);
+		 s->wlan ? "WiFi" : "~WiFi~", battery);
 }
 
 /* Until the next minute, but look at WiFi and battery in between. */

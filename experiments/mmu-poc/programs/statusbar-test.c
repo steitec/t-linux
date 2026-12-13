@@ -17,10 +17,10 @@ static void check(struct state s, const char *want)
 
 int main(void)
 {
-	check((struct state){ 1, 7, 5, 1, 0, 87 }, "07:05\tT-Linux\tWLAN  87%");
-	check((struct state){ 0, 7, 5, 0, 0, 100 }, "--:--\tT-Linux\t~WLAN~  100%");
-	check((struct state){ 1, 23, 59, 1, 1, 87 }, "23:59\tT-Linux\tWLAN  l\x84" "dt");
-	check((struct state){ 1, 0, 0, 1, 0, -1 }, "00:00\tT-Linux\tWLAN");
+	check((struct state){ 1, 7, 5, 1, 0, 87 }, "07:05\tT-Linux\tWiFi  87%");
+	check((struct state){ 0, 7, 5, 0, 0, 100 }, "--:--\tT-Linux\t~WiFi~  100%");
+	check((struct state){ 1, 23, 59, 1, 1, 87 }, "23:59\tT-Linux\tWiFi  charging");
+	check((struct state){ 1, 0, 0, 1, 0, -1 }, "00:00\tT-Linux\tWiFi");
 	assert(wait_ms(&(struct timespec){ 120, 0 }) == 10000);
 	assert(wait_ms(&(struct timespec){ 175, 0 }) == 5001);
 	assert(wait_ms(&(struct timespec){ 179, 999999999 }) == 2);
