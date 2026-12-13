@@ -12,9 +12,13 @@ Linux for the [LilyGO T-Deck](https://lilygo.cc/products/t-deck). It runs
 natively on the ESP32-S3, without an emulator, and uses the display, keyboard,
 trackball, touchscreen, SD card, battery and speaker of the T-Deck.
 
-| | |
-|---|---|
-| ![The login with picture and status line](docs/t-deck-login.png) | ![The menu](docs/t-deck-menu.png) |
+<p align="center">
+  <img src="docs/t-deck-boot.gif" width="400" alt="T-Linux starts on the T-Deck: kernel messages, start scripts, then the login">
+  &nbsp;
+  <img src="docs/t-deck-menu.png" width="320" alt="The menu: WiFi, screen, brightness, key light, beep, programs, power off">
+</p>
+<p align="center"><sub>The start, twice as fast as on the device, and the menu. The T-Deck is
+drawn, its messages are from a real start.</sub></p>
 
 ## What you get
 
