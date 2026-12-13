@@ -1,0 +1,17 @@
+tool: receive buffer of 16 KB instead of 100
+
+Without an MMU the buffer has to be one block. 100 KB need a free one of 128 KB,
+which is often not there after some time: "nommu: Allocation of length 106496
+from process curl failed".
+
+--- a/src/tool_operate.c
++++ b/src/tool_operate.c
+@@ -268,7 +268,7 @@
+ }
+ #endif /* __VMS */
+ 
+-#define BUFFER_SIZE (100*1024)
++#define BUFFER_SIZE (16*1024)
+ 
+ struct per_transfer *transfers; /* first node */
+ static struct per_transfer *transfersl; /* last node */
