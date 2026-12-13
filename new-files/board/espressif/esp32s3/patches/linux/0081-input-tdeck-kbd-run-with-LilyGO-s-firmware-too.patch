@@ -1,0 +1,383 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:00:00 +0100
+Subject: [PATCH] input: tdeck-kbd: run with LilyGO's firmware too
+
+The one from the factory only sends characters, the one since June 2025 also
+has a raw mode with the state of all the keys. Neither can be asked which it
+is, so the first key tells.
+
+ALT+B changes the key light, as there. Ctrl+B is ALT+Shift+B now.
+---
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -173,8 +173,8 @@
+ 	depends on I2C
+ 	depends on LEDS_CLASS
+ 	help
+-	  Say Y here for the keyboard of the LilyGO T-Deck with the
+-	  T-Keyboard firmware on its ESP32-C3.
++	  Say Y here for the keyboard of the LilyGO T-Deck, with the
++	  firmware of LilyGO or T-Keyboard on its ESP32-C3.
+ 
+ config KEYBOARD_TDECK_TRACKBALL
+ 	bool "LilyGO T-Deck trackball"
+--- a/drivers/input/keyboard/tdeck-kbd.c
++++ b/drivers/input/keyboard/tdeck-kbd.c
+@@ -1,12 +1,16 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /*
+- * Keyboard of the LilyGO T-Deck: an ESP32-C3 on I2C with the T-Keyboard
+- * firmware (https://github.com/steitec/t-keyboard), used in its event mode.
++ * Keyboard of the LilyGO T-Deck: an ESP32-C3 on I2C. Its firmware is one of
++ * - T-Keyboard (https://github.com/steitec/t-keyboard), used in its event mode
++ * - LilyGO's since June 2025, whose raw mode has the state of all the keys
++ * - LilyGO's before that, also the one from the factory: characters only, so
++ *   without Ctrl, Esc and Tab. ALT+C is Ctrl+C there.
+  *
+  * The keys are translated to a US keyboard, so the keymap of the kernel fits:
+  * SYM gives the printed symbols, SYM+Shift the ones a shell needs and the
+- * keyboard lacks. ALT is Ctrl, the microphone key is Esc. SYM+$ switches the
++ * keyboard lacks. ALT is Ctrl, the microphone key is Esc. ALT+B switches the
+  * key light to low, full and off; it goes off together with the screen.
++ * ALT+Shift+B is Ctrl+B.
+  */
+ 
+ #include <linux/selection.h>
+@@ -17,6 +21,8 @@
+ #include <linux/module.h>
+ 
+ #define CMD_BACKLIGHT		0x01
++#define CMD_RAW_MODE		0x03
++#define CMD_CHAR_MODE		0x04
+ #define CMD_EVENT_MODE		0x07
+ #define CMD_VERSION		0x08
+ #define VERSION_MAGIC		0xc3
+@@ -26,7 +32,9 @@
+ #define EV_RELEASED		0x80
+ #define EV_OVERFLOW		0x7f
+ 
+-#define KEY_COUNT		35
++#define COLUMNS			5
++#define ROWS			7
++#define KEY_COUNT		(COLUMNS * ROWS)
+ #define POLL_MS			20
+ #define RETRY_MS		250
+ #define MAX_ERRORS		10
+@@ -37,7 +45,7 @@
+ #define TD_ALT			4
+ #define TD_LSHIFT		13
+ #define TD_RSHIFT		17
+-#define TD_DOLLAR		32
++#define TD_B			25
+ 
+ #define S(code)			((code) | 0x8000)	/* with Shift */
+ #define CODE(v)			((v) & 0x7fff)
+@@ -57,7 +65,7 @@
+ 	KEY_3, KEY_SLASH, S(KEY_9), 0, S(KEY_SLASH), KEY_9, KEY_6,
+ 	S(KEY_MINUS), S(KEY_SEMICOLON), S(KEY_0), KEY_ENTER, S(KEY_1),
+ 	KEY_COMMA, KEY_SEMICOLON,
+-	S(KEY_EQUAL), S(KEY_APOSTROPHE), KEY_MINUS, KEY_DELETE, 0,
++	S(KEY_EQUAL), S(KEY_APOSTROPHE), KEY_MINUS, KEY_DELETE, S(KEY_4),
+ 	KEY_DOT, KEY_APOSTROPHE,
+ };
+ 
+@@ -79,13 +87,44 @@
+ 	[34] = KEY_GRAVE,		/* k ' -> ` */
+ };
+ 
++/* for the characters from space to ~ */
++static const u16 char_keys[] = {
++	KEY_SPACE, S(KEY_1), S(KEY_APOSTROPHE), S(KEY_3), S(KEY_4), S(KEY_5),
++	S(KEY_7), KEY_APOSTROPHE, S(KEY_9), S(KEY_0), S(KEY_8), S(KEY_EQUAL),
++	KEY_COMMA, KEY_MINUS, KEY_DOT, KEY_SLASH, KEY_0, KEY_1, KEY_2, KEY_3,
++	KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, S(KEY_SEMICOLON),
++	KEY_SEMICOLON, S(KEY_COMMA), KEY_EQUAL, S(KEY_DOT), S(KEY_SLASH),
++	S(KEY_2), S(KEY_A), S(KEY_B), S(KEY_C), S(KEY_D), S(KEY_E), S(KEY_F),
++	S(KEY_G), S(KEY_H), S(KEY_I), S(KEY_J), S(KEY_K), S(KEY_L), S(KEY_M),
++	S(KEY_N), S(KEY_O), S(KEY_P), S(KEY_Q), S(KEY_R), S(KEY_S), S(KEY_T),
++	S(KEY_U), S(KEY_V), S(KEY_W), S(KEY_X), S(KEY_Y), S(KEY_Z),
++	KEY_LEFTBRACE, KEY_BACKSLASH, KEY_RIGHTBRACE, S(KEY_6), S(KEY_MINUS),
++	KEY_GRAVE, KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H,
++	KEY_I, KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R,
++	KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
++	S(KEY_LEFTBRACE), S(KEY_BACKSLASH), S(KEY_RIGHTBRACE), S(KEY_GRAVE),
++};
++
++/* for tests: 1 takes the keyboard for one with the raw mode, 2 without it */
++static uint pretend;
++module_param(pretend, uint, 0600);
++
++enum tdeck_mode {
++	OFFLINE,
++	EVENTS,
++	LILYGO,				/* raw or characters, the first key tells */
++	RAW,
++	CHARACTERS,
++};
++
+ struct tdeck_kbd {
+ 	struct i2c_client *client;
+ 	struct input_dev *input;
+ 	unsigned long next_try;
+ 	unsigned int errors;
+-	bool ready;
+-	bool complained;
++	enum tdeck_mode mode;
++	uint pretended;
++	u8 state[COLUMNS];		/* last reading of the raw mode */
+ 	bool sym, lshift, rshift;
+ 	struct led_classdev led;
+ 	u16 down[KEY_COUNT];		/* code reported for a held key */
+@@ -117,7 +156,7 @@
+ 	struct tdeck_kbd *kbd = container_of(led, struct tdeck_kbd, led);
+ 
+ 	/* otherwise tdeck_connect() sends it */
+-	return kbd->ready ? tdeck_send_light(kbd, value) : 0;
++	return kbd->mode ? tdeck_send_light(kbd, value) : 0;
+ }
+ 
+ static void tdeck_release_all(struct tdeck_kbd *kbd)
+@@ -140,28 +179,32 @@
+ static void tdeck_connect(struct tdeck_kbd *kbd)
+ {
+ 	static const u8 version = CMD_VERSION, event_mode = CMD_EVENT_MODE;
++	u8 mode = pretend == 2 ? CMD_CHAR_MODE : CMD_RAW_MODE;
+ 	u8 reply[2];
+ 
+ 	if (time_before(jiffies, kbd->next_try))
+ 		return;
+ 	kbd->next_try = jiffies + msecs_to_jiffies(RETRY_MS);
++	kbd->pretended = pretend;
+ 
+ 	if (tdeck_send(kbd, &version, 1) || tdeck_recv(kbd, reply, 2))
+ 		return;
+-	if (reply[0] != VERSION_MAGIC) {
+-		if (!kbd->complained)
+-			dev_warn(&kbd->client->dev,
+-				 "no T-Keyboard firmware, keys will not work\n");
+-		kbd->complained = true;
+-		return;
++	if (reply[0] == VERSION_MAGIC && !pretend) {
++		if (tdeck_send(kbd, &event_mode, 1) ||
++		    tdeck_send_light(kbd, kbd->led.brightness))
++			return;
++		dev_info(&kbd->client->dev, "T-Keyboard, protocol %u\n",
++			 reply[1]);
++		kbd->mode = EVENTS;
++	} else {
++		/* a firmware that does not know the command ignores it */
++		if (tdeck_send(kbd, &mode, 1) ||
++		    tdeck_send_light(kbd, kbd->led.brightness) ||
++		    tdeck_recv(kbd, kbd->state, COLUMNS))
++			return;
++		kbd->mode = LILYGO;
+ 	}
+-	if (tdeck_send(kbd, &event_mode, 1) ||
+-	    tdeck_send_light(kbd, kbd->led.brightness))
+-		return;
+-
+-	dev_info(&kbd->client->dev, "T-Keyboard, protocol %u\n", reply[1]);
+ 	kbd->errors = 0;
+-	kbd->ready = true;
+ }
+ 
+ static void tdeck_next_light(struct tdeck_kbd *kbd)
+@@ -199,7 +242,8 @@
+ 	shift = kbd->lshift || kbd->rshift;
+ 
+ 	if (pressed && key != TD_LSHIFT && key != TD_RSHIFT) {
+-		if (kbd->sym && key == TD_DOLLAR) {
++		/* as in the firmware of LilyGO; with Shift it is Ctrl+B */
++		if (kbd->down[TD_ALT] && !shift && key == TD_B) {
+ 			tdeck_next_light(kbd);
+ 			return;
+ 		}
+@@ -225,28 +269,119 @@
+ 	input_sync(input);
+ }
+ 
+-static void tdeck_poll(struct input_dev *input)
++static void tdeck_character(struct tdeck_kbd *kbd, u8 c)
+ {
+-	struct tdeck_kbd *kbd = input_get_drvdata(input);
+-	int i;
+-	u8 ev;
++	struct input_dev *input = kbd->input;
++	bool ctrl = false;
++	u16 v;
+ 
+-	if (!kbd->ready) {
+-		tdeck_connect(kbd);
+-		return;
++	switch (c) {
++	case 0x08:
++		v = KEY_BACKSPACE;
++		break;
++	case 0x0c:			/* ALT+C */
++		v = KEY_C;
++		ctrl = true;
++		break;
++	case 0x0d:
++		v = KEY_ENTER;
++		break;
++	default:
++		if (c < ' ' || c - ' ' >= ARRAY_SIZE(char_keys))
++			return;
++		v = char_keys[c - ' '];
++	}
++	input_report_key(input, KEY_LEFTSHIFT, v != CODE(v));
++	input_report_key(input, KEY_LEFTCTRL, ctrl);
++	input_sync(input);
++	input_report_key(input, CODE(v), 1);
++	input_sync(input);
++	input_report_key(input, CODE(v), 0);
++	input_sync(input);
++	input_report_key(input, KEY_LEFTSHIFT, 0);
++	input_report_key(input, KEY_LEFTCTRL, 0);
++	input_sync(input);
++}
++
++static bool tdeck_is_modifier(unsigned int key)
++{
++	return key == TD_SYM || key == TD_ALT ||
++	       key == TD_LSHIFT || key == TD_RSHIFT;
++}
++
++/* Releases first, then SYM, ALT and Shift, then the keys they change. */
++static void tdeck_raw(struct tdeck_kbd *kbd, const u8 *state)
++{
++	unsigned int key, pass;
++	bool now, before;
++
++	for (pass = 0; pass < 3; pass++) {
++		for (key = 0; key < KEY_COUNT; key++) {
++			now = state[key / ROWS] & BIT(key % ROWS);
++			before = kbd->state[key / ROWS] & BIT(key % ROWS);
++			if (now == before || now != (pass > 0))
++				continue;
++			if (!pass || tdeck_is_modifier(key) == (pass == 1))
++				tdeck_key(kbd, key, now);
++		}
+ 	}
++	memcpy(kbd->state, state, COLUMNS);
++}
++
++/*
++ * A firmware without the raw mode sends a character once and nothing defined
++ * after it. A key in the raw mode is still there when it is read again.
++ */
++static int tdeck_find_mode(struct tdeck_kbd *kbd)
++{
++	u8 first[COLUMNS], again[COLUMNS];
++	int i, ret;
++
++	ret = tdeck_recv(kbd, first, COLUMNS);
++	if (ret)
++		return ret;
++	for (i = 1; i < COLUMNS; i++)
++		if (first[i] >= BIT(ROWS))
++			kbd->mode = CHARACTERS;
++	if (kbd->mode == LILYGO) {
++		if (!memcmp(first, kbd->state, COLUMNS))
++			return 0;
++		/* no key, or junk behind no character: never all zero before */
++		if (!memchr_inv(first, 0, COLUMNS) ||
++		    (!first[0] && memchr_inv(kbd->state, 0, COLUMNS))) {
++			memcpy(kbd->state, first, COLUMNS);
++			return 0;
++		}
++		ret = tdeck_recv(kbd, again, COLUMNS);
++		if (ret)
++			return ret;
++		kbd->mode = first[0] && !again[0] ? CHARACTERS : RAW;
++	}
++	if (kbd->mode == RAW) {
++		dev_info(&kbd->client->dev, "LilyGO firmware, raw mode\n");
++		memset(kbd->state, 0, COLUMNS);
++		tdeck_raw(kbd, first);
++	} else {
++		dev_info(&kbd->client->dev,
++			 "LilyGO firmware, characters only: no Ctrl, Esc, Tab\n");
++		tdeck_character(kbd, first[0]);
++	}
++	return 0;
++}
++
++static int tdeck_events(struct tdeck_kbd *kbd)
++{
++	int i, ret;
++	u8 ev;
+ 
+ 	for (i = 0; i < EVENTS_PER_POLL; i++) {
+-		if (tdeck_recv(kbd, &ev, 1)) {
+-			if (++kbd->errors >= MAX_ERRORS) {
+-				kbd->ready = false;
+-				tdeck_release_all(kbd);
+-			}
+-			return;
++		ret = tdeck_recv(kbd, &ev, 1);
++		if (ret || !ev)
++			return ret;
++		if (kbd->mode == CHARACTERS) {
++			tdeck_character(kbd, ev);
++			continue;
+ 		}
+-		kbd->errors = 0;
+-		if (!ev)
+-			return;
+ 		if ((ev & ~EV_RELEASED) == EV_OVERFLOW) {
+ 			tdeck_release_all(kbd);
+ 			continue;
+@@ -255,6 +390,42 @@
+ 		if ((ev & ~EV_RELEASED) < KEY_COUNT)
+ 			tdeck_key(kbd, ev & ~EV_RELEASED, !(ev & EV_RELEASED));
+ 	}
++	return 0;
++}
++
++static void tdeck_poll(struct input_dev *input)
++{
++	struct tdeck_kbd *kbd = input_get_drvdata(input);
++	u8 state[COLUMNS];
++	int ret;
++
++	if (kbd->mode && kbd->pretended != pretend) {
++		tdeck_release_all(kbd);
++		kbd->mode = OFFLINE;
++	}
++
++	switch (kbd->mode) {
++	case OFFLINE:
++		tdeck_connect(kbd);
++		return;
++	case LILYGO:
++		ret = tdeck_find_mode(kbd);
++		break;
++	case RAW:
++		ret = tdeck_recv(kbd, state, COLUMNS);
++		if (!ret)
++			tdeck_raw(kbd, state);
++		break;
++	default:
++		ret = tdeck_events(kbd);
++	}
++
++	if (!ret) {
++		kbd->errors = 0;
++	} else if (++kbd->errors >= MAX_ERRORS) {
++		kbd->mode = OFFLINE;
++		tdeck_release_all(kbd);
++	}
+ }
+ 
+ static void tdeck_set_keys(struct input_dev *input, const u16 *keys)
+@@ -286,6 +457,8 @@
+ 	tdeck_set_keys(input, base_keys);
+ 	tdeck_set_keys(input, sym_keys);
+ 	tdeck_set_keys(input, sym_shift_keys);
++	for (ret = 0; ret < ARRAY_SIZE(char_keys); ret++)
++		input_set_capability(input, EV_KEY, CODE(char_keys[ret]));
+ 	input_set_capability(input, EV_KEY, KEY_LEFTSHIFT);
+ 	input_set_capability(input, EV_KEY, KEY_LEFTCTRL);
+ 	__set_bit(EV_REP, input->evbit);
