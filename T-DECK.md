@@ -1,0 +1,154 @@
+# T-Linux on the LilyGO T-Deck
+
+Linux with display, keyboard, trackball, touch, SD card, battery and speaker of
+the T-Deck. Not supported: LoRa, the microphone, music, GPS.
+
+| | |
+|---|---|
+| ![The login with picture and status line](docs/t-deck-login.png) | ![The menu](docs/t-deck-menu.png) |
+
+## Install
+
+> [!CAUTION]
+> This writes the whole chip: the old firmware, `/etc` and the internal
+> `/home` are gone. An SD card is not touched. `flash.sh` and the files in
+> `images/` are for a plain ESP32-S3 board, not for the T-Deck.
+
+1. Build the image, see [build/README.md](build/README.md). It is
+   `artifacts/linux-esp32s3-native-full.bin` in the directory of the build.
+2. Switch the T-Deck off, hold the trackball down, switch it on.
+3. Write the image and restart the T-Deck:
+
+```sh
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 linux-esp32s3-native-full.bin
+```
+
+## First start
+
+The start takes about 20 seconds. A short high beep says that the login is
+ready. Log in as `root` with the password `changeme123`. It asks for a new
+password and how to log in over the network. If an SD card is in, it also
+offers to put `/home` on it, which **erases the card**.
+
+```sh
+wifi        # pick a network
+```
+
+The line at the top shows the time, WiFi (grey: not connected) and the battery.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| ALT + key | Ctrl + key, such as ALT+C to stop a program |
+| Microphone | Esc |
+| SYM + key | the printed symbol |
+| SYM + Space | Tab |
+| SYM + Backspace | Delete |
+| ALT + B | key light: low, high, off |
+| ALT + Shift + B | Ctrl+B |
+
+SYM and Shift together give what is not printed on the keys:
+
+| q | w | e | r | t | y | u | i | o | p | g | h | j | k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `~` | `\|` | `^` | `%` | `[` | `]` | `=` | `<` | `>` | `&` | `\` | `{` | `}` | `` ` `` |
+
+### Trackball
+
+| | |
+|---|---|
+| roll | arrow keys |
+| click | Enter |
+| hold for a second | the menu |
+| hold + key | Ctrl + key |
+| hold + Space | Tab |
+| hold + Backspace | Esc |
+| click while the screen is off | switches it on, nothing else |
+
+### Firmware of the keyboard
+
+The keyboard has a chip of its own. T-Linux finds out what runs on it:
+
+- [T-Keyboard](https://github.com/steitec/t-keyboard) and LilyGO's firmware
+  since June 2025: everything works.
+- LilyGO's older firmware, also the one from the factory: it only sends
+  characters. ALT+C works; for Ctrl, Tab and Esc hold the trackball. The
+  microphone key does nothing, keys do not repeat, and ALT+B only switches
+  the light on and off.
+
+`dmesg | grep tdeck-kbd` shows which one it is; with LilyGO's after the first
+key.
+
+## Menu
+
+Hold the trackball for a second, in any program. Somebody has to be logged in
+on the display. Tap a tile, or roll and click. Esc goes back. Holding again
+closes the menu, and so do 30 seconds without input.
+
+| Tile | Values |
+|---|---|
+| WiFi | on, off; Bluetooth goes with it. `...` while it is switching |
+| Screen off | after 1, 3, 5, 10 minutes, or never |
+| Brightness | 4, 8, 12, 16 |
+| Key light | off, low, high |
+| Beep | off, low, high |
+| Programs | one at a time; the menu also opens over it |
+| Power off | asks first |
+
+For programs of your own:
+
+```sh
+cp /usr/share/t-linux/menu.conf /etc/menu.conf
+nano /etc/menu.conf
+```
+
+One `Name=command` per line, up to seven. They run as the user who is logged in
+on the display.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `wifi` | pick a network; `wifi off`, `wifi on`, `wifi status` |
+| `display` | show the settings; `display help` lists the rest |
+| `display timeout 5` | screen off after 5 minutes, 0 is never |
+| `display status off` | no line at the top |
+| `battery` | level and voltage, while charging only the voltage |
+| `beep` | a tone; `beep 880 200` is 880 Hz for 200 ms |
+| `beep error` | two low tones, for scripts: `my-script \|\| beep error` |
+| `beep volume low` | or `off`, `high`; also for the beep of the start |
+| `sd` | state of the SD card |
+| `sd eject` | before taking it out |
+| `sd setup` | puts `/home` on the card, **erases it** |
+| `poweroff` | off; a click on the trackball starts it again |
+| `bootlog verbose` | kernel messages on the console after the start too |
+
+The settings are kept over a restart.
+
+### SD card
+
+The card has to be FAT, not exFAT; it appears as `/media`. `sd setup` divides
+it: a FAT part for `/media`, the rest for `/home`. With `/home` on the card
+switch the T-Deck off before you take it out.
+
+## Screenshots
+
+On a computer with Python and SSH, from this repository:
+
+```sh
+build/screenshot.py shot.png --host root@192.168.1.50
+```
+
+SSH has to be on (`remote-login ssh`), and it has to be `root`: nobody else may
+read the display.
+
+## When something does not work
+
+- **The start:** `/run/boot.log` has what the start scripts said, `dmesg` the
+  messages of the kernel.
+- **The menu does not open:** log in on the display first. A login over SSH
+  does not count.
+- **No beep:** `beep volume` may say `off`.
+- Everything that is not about the T-Deck: [README.md](README.md) and
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

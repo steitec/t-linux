@@ -14,6 +14,10 @@ firmware runs alongside it on the same chip and handles WiFi and flash access.
 All of this runs on one N16R8 board, without extra RAM, an SD card or a second
 computer attached to keep it running.
 
+> [!NOTE]
+> **LilyGO T-Deck:** this branch is for it. Install, keys, menu and commands
+> are in [T-DECK.md](T-DECK.md).
+
 > [!TIP]
 > **Want to help?** Hunt bugs, try it on other boards, or send fixes and
 > ideas: see [CONTRIBUTING.md](CONTRIBUTING.md). And if it saved you a
@@ -330,6 +334,7 @@ is in the [changelog](CHANGELOG.md).
 
 | File | What it covers |
 |---|---|
+| [T-DECK.md](T-DECK.md) | the LilyGO T-Deck: install, keys, menu, commands |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how the chip is shared, the boot, the flash layout |
 | [build/README.md](build/README.md) | clean builds, artifacts and the board tests |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | patches, upstream sources, past incidents in detail |
