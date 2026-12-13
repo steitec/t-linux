@@ -1,0 +1,63 @@
+nnn on a T-Deck: no MMU, no inotify, the narrow ncurses
+
+fork() copies the whole program, which often fails for lack of memory; vfork()
+is enough to start another one. narrow.h is next to this patch.
+
+--- a/src/nnn.c
++++ b/src/nnn.c
+@@ -37,7 +37,6 @@
+ #endif
+ #ifdef __linux__
+ #include <sys/inotify.h>
+-#define LINUX_INOTIFY
+ #endif
+ #ifndef __GLIBC__
+ #include <sys/types.h>
+@@ -125,6 +124,7 @@
+ #endif
+ 
+ #include "nnn.h"
++#include "narrow.h"
+ #include "dbg.h"
+ 
+ #if defined(ICONS_IN_TERM) || defined(NERD) || defined(EMOJI)
+@@ -2668,7 +2668,20 @@
+ 	if (flag & F_NORMAL)
+ 		exitcurses();
+ 
+-	pid = xfork(flag);
++	if (flag & F_NOWAIT)
++		pid = xfork(flag);
++	else {
++		/* no MMU: fork() would copy all of nnn for a program that starts right away */
++		pid = vfork();
++		if (pid > 0) {
++			sigaction(SIGHUP, &(struct sigaction){.sa_handler = SIG_IGN}, &oldsighup);
++			sigaction(SIGTSTP, &(struct sigaction){.sa_handler = SIG_DFL}, &oldsigtstp);
++			sigaction(SIGWINCH, &(struct sigaction){.sa_handler = SIG_IGN}, &oldsigwinch);
++		} else if (pid == 0)
++			enable_signals();
++		else
++			perror("vfork");
++	}
+ 	if (pid == 0) {
+ 		/* Suppress stdout and stderr */
+ 		if (flag & F_NOTRACE) {
+@@ -5359,7 +5372,7 @@
+ 	if (arg2)
+ 		argv[index] = arg2;
+ 
+-	pid = fork();
++	pid = vfork();
+ 	if (pid == 0) {
+ 		/* In child */
+ 		close(cmd_in_fd);
+@@ -5425,7 +5438,7 @@
+ 		if (arg2)
+ 			argv[index] = arg2;
+ 
+-		pid_t pid = fork();
++		pid_t pid = vfork();
+ 		if (pid == 0) {
+ 			close(pipefd[0]);
+ 			dup2(pipefd[1], STDOUT_FILENO);

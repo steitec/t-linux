@@ -139,9 +139,26 @@ on the display.
 | `sd setup` | puts `/home` on the card, **erases it** |
 | `poweroff` | off; a click on the trackball starts it again |
 | `cat /usr/share/t-linux/version` | the version of T-Linux; also in the picture above the login |
+| `app` | more programs over WiFi, see below |
 | `bootlog verbose` | kernel messages on the console after the start too |
 
 The settings are kept over a restart.
+
+### More programs
+
+`app` installs small programs over WiFi, without flashing:
+
+| Command | Does |
+|---|---|
+| `app search` | what there is; `app search file` looks in names and descriptions |
+| `app install nnn` | installs it, or brings it to the newest version |
+| `app list` | what is installed, and whether there is something newer |
+| `app remove nnn` | removes it |
+
+`install` and `remove` need `root`, everybody can run the programs. After the
+first one log in again, then the name is enough. They are in `/home/apps` and
+survive an update. Each one takes its code from the RAM; when there is too
+little, close something else first.
 
 ### SD card
 
@@ -162,6 +179,8 @@ read the display.
 
 ## When something does not work
 
+- **A program from `app` ends with `Segmentation fault`:** there was no memory
+  in one piece. Close other programs; if that does not help, restart.
 - **The start:** `/run/boot.log` has what the start scripts said, `dmesg` the
   messages of the kernel.
 - **The menu does not open:** log in on the display first. A login over SSH

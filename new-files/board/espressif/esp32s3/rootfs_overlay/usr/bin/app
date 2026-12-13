@@ -1,0 +1,272 @@
+#!/bin/sh
+# Programs from the app catalog: app search, install, remove, list.
+# Everything lives in /home/apps: NAME/ is a package, bin/ has links to its
+# commands. The format of the catalog is in docs/design/specs of the project.
+
+: "${APP_URL:=https://steitec.github.io/t-linux/apps}"
+APPS=/home/apps
+NEW=$APPS/.new
+PROFILE=/etc/profile.d/apps.sh
+TAB=$(printf '\t')
+INDEX=
+LOCKED=
+umask 022
+
+usage() {
+	cat >&2 <<-EOF
+	app search [WORD]   what there is
+	app install NAME    install it, or the newer version
+	app remove NAME     remove it
+	app list            what is installed
+	EOF
+	exit 1
+}
+
+cleanup() {
+	[ -z "$INDEX" ] || rm -f "$INDEX"
+	[ -z "$LOCKED" ] || rm -rf "$NEW"
+}
+
+fail() {
+	echo "app: $*" >&2
+	exit 1
+}
+
+need_root() {
+	[ "$(id -u)" = 0 ] || fail "must be run as root"
+}
+
+# bin is the directory of the links
+check_name() {
+	case $1 in
+	bin | [!a-z0-9]* | *[!a-z0-9+-]* | '') fail "'$1' is not the name of an app" ;;
+	esac
+}
+
+# fetch PATH FILE: curl with messages that say what to do
+fetch() {
+	# in a subshell, which keeps the message about a crash to itself
+	(curl -fsL --connect-timeout 15 -m 300 -o "$2" "$APP_URL/$1") 2>/dev/null
+	case $? in
+	0) return 0 ;;
+	22) echo "app: $1 is not there, try again later" >&2 ;;
+	23) echo "app: cannot write, is there space left?" >&2 ;;
+	35 | 51 | 58 | 60 | 77)
+		if [ "$(date +%Y)" -lt 2026 ]; then
+			echo "app: the date is not set, see: date" >&2
+		else
+			echo "app: no secure connection to the catalog" >&2
+		fi ;;
+	27 | 12[6-9] | 1[3-9]?) echo "app: not enough free memory, close other programs and try again" >&2 ;;
+	*) echo "app: no connection to the catalog, is the WiFi on?" >&2 ;;
+	esac
+	return 1
+}
+
+get_index() {
+	INDEX=$(mktemp /tmp/app.XXXXXX) || fail "cannot write to /tmp"
+	fetch index.txt "$INDEX" || return 1
+	read -r head < "$INDEX"
+	case $head in
+	'#t-linux-apps 1') return 0 ;;
+	'#t-linux-apps '*) echo "app: this catalog needs a newer T-Linux" >&2 ;;
+	*) echo "app: got something else than the catalog, maybe the login page of the WiFi" >&2 ;;
+	esac
+	return 1
+}
+
+# from a line of the catalog
+split() {
+	IFS=$TAB read -r name version needs size ram sum file about <<-EOF
+	$1
+	EOF
+}
+
+# the line of the app in the catalog
+find_line() {
+	awk -F "$TAB" -v n="$1" '$1 == n { print; exit }' "$INDEX"
+}
+
+# at_least HAVE NEED: compares version numbers
+at_least() {
+	awk -v have="$1" -v need="$2" 'BEGIN {
+		n = split(need, b, "."); split(have, a, ".")
+		for (i = 1; i <= n; i++) {
+			if (a[i] + 0 > b[i] + 0) exit 0
+			if (a[i] + 0 < b[i] + 0) exit 1
+		}
+	}'
+}
+
+link_app() {
+	for f in "$APPS/$1"/bin/*; do
+		ln -s "../$1/bin/${f##*/}" "$APPS/bin/${f##*/}" || return 1
+	done
+}
+
+unlink_app() {
+	for f in "$APPS"/bin/*; do
+		[ -L "$f" ] || continue
+		case $(readlink "$f") in
+		"../$1/bin/"*) rm "$f" ;;
+		esac
+	done
+}
+
+# Takes the lock. What an interrupted run has left is finished or put back.
+lock() {
+	mkdir -p "$APPS/bin" 2>/dev/null || fail "cannot write to $APPS"
+	if [ -d "$NEW" ]; then
+		pid=$(cat "$NEW/pid" 2>/dev/null)
+		if [ -n "$pid" ] && grep -q app "/proc/$pid/cmdline" 2>/dev/null; then
+			fail "already running"
+		fi
+		left=$(cat "$NEW/name" 2>/dev/null)
+		if [ -n "$left" ]; then
+			[ -d "$APPS/$left" ] || [ ! -d "$NEW/old" ] || mv "$NEW/old" "$APPS/$left"
+			unlink_app "$left"
+			[ ! -d "$APPS/$left" ] || link_app "$left"
+		fi
+		rm -rf "$NEW"
+	fi
+	mkdir "$NEW" 2>/dev/null || fail "cannot write to $APPS"
+	LOCKED=1
+	echo $$ > "$NEW/pid"
+}
+
+# a command must not be in the system or in another app
+check_commands() {
+	for f in "$NEW"/tree/bin/*; do
+		[ -f "$f" ] || fail "the package has no program"
+		f=${f##*/}
+		for d in /bin /sbin /usr/bin /usr/sbin; do
+			[ ! -e "$d/$f" ] || fail "$f is already a command of the system"
+		done
+		[ -L "$APPS/bin/$f" ] || continue
+		case $(readlink "$APPS/bin/$f") in
+		"../$1/bin/"*) ;;
+		*) fail "another app has the command $f" ;;
+		esac
+	done
+}
+
+search() {
+	get_index || exit 1
+	columns=
+	[ ! -t 1 ] || columns=$(stty size 2>/dev/null)
+	columns=${columns#* }
+	awk -F "$TAB" -v word="$1" -v columns="${columns:-53}" '
+		BEGIN { word = tolower(word); if (columns < 53) columns = 53 }
+		/^#/ || NF < 8 { next }
+		word != "" && !index(tolower($1 " " $8), word) { next }
+		!found++ { printf "%-10s %-8s %5s %5s  %s\n", "NAME", "VERSION", "SIZE", "RAM", "ABOUT" }
+		{
+			line = sprintf("%-10s %-8s %4dK %4dK  %s", $1, $2, ($4 + 1023) / 1024, $5, $8)
+			print substr(line, 1, columns)
+		}
+		END { exit !found }' "$INDEX" || fail "Nothing found"
+}
+
+install() {
+	get_index || exit 1
+	line=$(find_line "$1")
+	[ -n "$line" ] || fail "no app with the name $1, see: app search"
+	split "$line"
+	case $file in
+	'' | [!A-Za-z0-9]* | *[!A-Za-z0-9.+_-]*) fail "the catalog is damaged" ;;
+	esac
+	at_least "$(cat /usr/share/t-linux/version)" "$needs" ||
+		fail "$name needs T-Linux $needs or newer"
+	lock
+	if [ "$(cat "$APPS/$name/.app" 2>/dev/null)" = "$line" ]; then
+		echo "$name $version is already installed."
+		return
+	fi
+
+	# the archive and what is in it, with something to spare
+	free=$(df -P -k "$APPS" | awk 'END { print $4 }')
+	[ "${free:-0}" -ge $((size / 1024 * 4 + 100)) ] || fail "not enough space in /home"
+	printf 'Loading %s %s ... ' "$name" "$version"
+	fetch "$file" "$NEW/archive" || exit 1
+	[ "$(sha256sum < "$NEW/archive")" = "$sum  -" ] || fail "wrong checksum, try again"
+	echo "checksum ok"
+	mkdir "$NEW/tree"
+	tar -xzof "$NEW/archive" -C "$NEW/tree" 2>/dev/null || fail "cannot unpack it, is there space left?"
+	rm "$NEW/archive"
+	printf '%s\n' "$line" > "$NEW/tree/.app" || fail "not enough space in /home"
+	check_commands "$name"
+	sync
+
+	echo "$name" > "$NEW/name"
+	[ ! -d "$APPS/$name" ] || mv "$APPS/$name" "$NEW/old" || fail "cannot replace the old version"
+	if ! mv "$NEW/tree" "$APPS/$name"; then
+		[ ! -d "$NEW/old" ] || mv "$NEW/old" "$APPS/$name"
+		fail "cannot write to $APPS"
+	fi
+	unlink_app "$name"
+	link_app "$name" || fail "cannot write to $APPS/bin"
+	sync
+	[ -e "$PROFILE" ] || echo "export PATH=\"\$PATH:$APPS/bin\"" > "$PROFILE"
+
+	echo "Installed $name $version."
+	case ":$PATH:" in
+	*":$APPS/bin:"*) how= ;;
+	*) how="$APPS/bin/" ;;
+	esac
+	for f in "$APPS/$name"/bin/*; do
+		echo "Start it with: $how${f##*/}"
+	done
+	[ -z "$how" ] || echo "After the next login the name is enough."
+	avail=$(awk '$1 == "MemAvailable:" { print $2 }' /proc/meminfo)
+	if [ "${avail:-0}" -lt "$ram" ]; then
+		echo "It needs about $ram KB of memory, $avail KB are free now."
+	fi
+}
+
+remove() {
+	[ -e "$APPS/$1/.app" ] || fail "$1 is not installed"
+	lock
+	unlink_app "$1"
+	rm -rf "${APPS:?}/$1" || fail "cannot remove $1"
+	echo "Removed $1."
+}
+
+list() {
+	found=
+	online=
+	for f in "$APPS"/*/.app; do
+		[ -e "$f" ] || continue
+		if [ -z "$found" ]; then
+			found=1
+			if get_index; then online=1; fi
+		fi
+		read -r line < "$f"
+		split "$line"
+		have=$version
+		more=
+		if [ -n "$online" ]; then
+			new=$(find_line "$name")
+			if [ -z "$new" ]; then
+				more="not in the catalog any more"
+			elif [ "$new" != "$line" ]; then
+				split "$new"
+				more="-> $version: app install $name"
+			fi
+		fi
+		printf '%-10s %-8s %s\n' "$name" "$have" "$more"
+	done
+	[ -n "$found" ] || echo "No apps installed, see: app search"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT HUP TERM
+case $1 in
+search) search "$2" ;;
+install | remove)
+	[ $# = 2 ] || usage
+	check_name "$2"
+	need_root
+	"$1" "$2" ;;
+list) list ;;
+*) usage ;;
+esac

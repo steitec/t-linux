@@ -5,7 +5,10 @@ The versions of T-Linux. What came before is in
 
 ## Unreleased
 
+- New: `app` installs programs over WiFi. The first ones are `lua`, `ncdu` and
+  the file manager `nnn`
 - Fixed: `curl` hung on sites with an RSA certificate, GitHub Pages among them
+- Fixed: `curl` needs less memory in one piece
 
 ## 0.1.0 - 2026-12-13
 

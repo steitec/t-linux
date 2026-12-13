@@ -69,6 +69,26 @@ gh release create vX.Y.Z --verify-tag release/*
 build/publish-web-flasher.sh vX.Y.Z
 ```
 
+## Programs for `app`
+
+Each one has a directory in `apps/` with `app.conf` (version, source, checksum,
+the RAM it needs) and `build.sh`. They are built with the toolchain of a finished
+image build and published next to the web flasher:
+
+```sh
+build/build-apps.sh build-output/reproduce.XXXXXX build-output/apps-out
+build/publish-apps.sh build-output/apps-out
+```
+
+`publish-apps.sh` replaces the whole catalog by what `index.txt` names.
+`build/app_packages.py` refuses what would not run, above all more than 128 KB of
+code in one piece: the kernel needs a free block of that size, and larger ones
+are gone after some time. Before a new program goes in, start it 25 times on a
+T-Deck with its interface shown, also after some hours of use. To try a catalog
+before it is public, serve the directory with `python3 -m http.server` and set
+`APP_URL` on the T-Deck. The reasons are in
+[the design](docs/design/specs/2026-12-13-app-catalog-design.md).
+
 ## Collecting the base images
 
 `make-images.sh` is called by `build/reproduce.sh` after the firmware build. It

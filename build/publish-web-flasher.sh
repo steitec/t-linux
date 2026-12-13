@@ -69,7 +69,7 @@ else    # the first time
     git -C "$ROOT" worktree add -q --detach "$WT"
     git -C "$WT" checkout -q --orphan gh-pages-first
 fi
-git -C "$WT" rm -rqf --ignore-unmatch .
+git -C "$WT" rm -rqf --ignore-unmatch -- . ':!apps'	# apps/ is from publish-apps.sh
 cp -a "$SITE/." "$WT"
 git -C "$WT" add -A
 git -C "$WT" commit -qm "Web flasher for T-Linux $VER"
