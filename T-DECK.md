@@ -13,23 +13,27 @@ the T-Deck. Not supported: LoRa, the microphone, music, GPS.
 > This writes the whole chip: the old firmware, `/etc` and the internal
 > `/home` are gone. An SD card is not touched.
 
-1. Build the image, see [build/README.md](build/README.md). It is
-   `artifacts/linux-esp32s3-native-full.bin` in the directory of the build.
+The easy way is the [web flasher](https://steitec.github.io/t-linux/) in Chrome or
+Edge. With esptool:
+
+1. Download `t-linux-vX.Y.Z-full.bin` from the
+   [releases](https://github.com/steitec/t-linux/releases), or build it, see
+   [build/README.md](build/README.md).
 2. Switch the T-Deck off, hold the trackball down, switch it on.
 3. Write the image and restart the T-Deck:
 
 ```sh
-esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 linux-esp32s3-native-full.bin
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 t-linux-vX.Y.Z-full.bin
 ```
 
 ### Update
 
-To keep your settings and files, write only the kernel and the programs. Both
-files are in the same directory as the image. Switch the T-Deck off with
-`poweroff` first.
+**Update** in the web flasher keeps your settings and files. With esptool, write
+these three files of the release. End T-Linux with `poweroff` first.
 
 ```sh
-esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x140000 xipImage 0x540000 rootfs.cramfs
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x10000 t-linux-vX.Y.Z-firmware.bin \
+    0x140000 t-linux-vX.Y.Z-linux.bin 0x540000 t-linux-vX.Y.Z-rootfs.bin
 ```
 
 Changes to the start scripts in `/etc/init.d` are not part of this, only of the

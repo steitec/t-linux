@@ -6,7 +6,8 @@
 [![ESP32-S3](https://img.shields.io/badge/chip-ESP32--S3-orange)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Linux](https://img.shields.io/badge/linux-7.2.4-ffcc33?logo=linux&logoColor=white)](https://kernel.org)
 [![Status](https://img.shields.io/badge/status-tested%20on%20device-brightgreen)](T-DECK.md)
-[![Version](https://img.shields.io/badge/version-0.1.0-teal)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.0-teal)](https://github.com/steitec/t-linux/releases)
+[![Web flasher](https://img.shields.io/badge/install-web%20flasher-5DB0A8)](https://steitec.github.io/t-linux/)
 [![Wiki](https://img.shields.io/badge/docs-wiki-informational)](https://github.com/steitec/t-linux/wiki)
 
 Linux for the [LilyGO T-Deck](https://lilygo.cc/products/t-deck). It runs
@@ -35,17 +36,22 @@ Not supported: LoRa, the microphone, music, GPS.
 
 ## Get started
 
-There is no finished image to download yet. Building one needs Linux with
-Docker, about 25 GB of free space and a few hours:
+Open the **[web flasher](https://steitec.github.io/t-linux/)** in Chrome or Edge
+on a desktop computer and click **Install T-Linux**. This replaces everything in
+the flash of the T-Deck; an SD card is not touched. The images are also on the
+[releases](https://github.com/steitec/t-linux/releases) page.
+
+Then follow [T-DECK.md](T-DECK.md): first start, keys, menu and commands.
+
+### Build it yourself
+
+This needs Linux with Docker, about 25 GB of free space and one to two hours:
 
 ```sh
 git clone https://github.com/steitec/t-linux.git
 cd t-linux
 build/reproduce.sh
 ```
-
-Then follow [T-DECK.md](T-DECK.md): install, first start, keys, menu and
-commands.
 
 ## Good to know
 

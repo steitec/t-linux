@@ -3,7 +3,7 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
-## 0.1.0 (not released yet)
+## 0.1.0 - 2026-12-13
 
 The first version: Linux-on-esp32-S3 0.9.1, made for the LilyGO T-Deck.
 
