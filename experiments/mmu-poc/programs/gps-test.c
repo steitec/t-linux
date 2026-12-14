@@ -52,17 +52,23 @@ int main(void)
 	/* from a T-Deck Plus, without a view of the sky */
 	assert(parse(&g, real) && g.time == 1797230030 && !g.fix);
 	assert(say(&g, "GNGGA,063350.00,,,,,0,00,99.99,,,,,,") && !g.fix && !g.used);
-	assert(strstr(screen(&g, 0), "No satellites"));
+	assert(strstr(screen(&g, 0), "No usable satellites"));
 	assert(strstr(screen(&g, 0), "14 Dec 2026 06:33:50"));
 
 	assert(bad("$GNRMC,063350.00,V,,,,,,,141226,,,N,V*19") && bad("") && bad("$"));
 	assert(bad("$GNRMC,063350.00,V,,,,,,,141226,,,N,V") && bad("$GNRMC*") && bad("$GNRMC*1"));
 
-	/* satellites: without a signal they do not count, the same one counts once */
+	/* satellites: noise does not count, the same one counts once */
 	assert(say(&g, "GPGSV,2,1,05,05,62,266,,07,40,060,21,08,07,056,30,09,07,105,,0"));
 	assert(say(&g, "GPGSV,2,2,05,08,07,056,30,0") && say(&g, "GAGSV,1,1,01,08,10,100,44,0"));
 	assert(g.seen[0].count == 2 && g.seen[1].count == 1);
-	assert(strstr(screen(&g, 0), "3 received (best 44 dB), 0 used") && strstr(screen(&g, 0), "Searching"));
+	assert(strstr(screen(&g, 0), "3 usable (best 44 dB), 0 used") && strstr(screen(&g, 0), "Searching"));
+	assert(say(&g, "GNRMC,063351.00,V,,,,,,,141226,,,N,V"));
+	assert(say(&g, "GPGSV,1,1,04,01,62,266,17,02,40,060,18,03,07,056,08,04,07,105,12,0"));
+	assert(g.seen[0].count == 1 && g.seen[0].best == 18);
+	/* a second list in the same second, without levels, takes nothing away */
+	assert(say(&g, "GPGSV,1,1,02,01,62,266,,05,40,060,,0") && g.seen[0].count == 1);
+	assert(say(&g, "GNRMC,063352.00,V,,,,,,,141226,,,N,V") && g.seen[0].count == 1);
 	assert(say(&g, "GPGSV,1,1,00,0") && !g.seen[0].count && g.seen[1].count == 1);
 
 	assert(say(&g, "GNRMC,120000.00,A,5231.20000,N,01324.60000,E,10.000,084.4,010327,,,A,V"));

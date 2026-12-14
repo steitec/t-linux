@@ -164,13 +164,14 @@ little, close something else first.
 
 ### GPS
 
-The T-Deck Plus has a GPS receiver. Under the open sky it finds its position in
-about a minute, inside a house often not at all.
+The T-Deck Plus has a GPS receiver. Put it under the open sky, the display up, and
+let it lie still: the first position can take up to 10 minutes. Inside a house
+there is often none.
 
 | Command | Does |
 |---|---|
 | `gps` | position, altitude, speed, satellites and time; `q` ends it. Also in the menu under Programs |
-| `gps position` | waits up to a minute for a position and prints it, for scripts: latitude, longitude, altitude in meters. `gps position 300` waits longer |
+| `gps position` | waits up to 5 minutes for a position and prints it, for scripts: latitude, longitude, altitude in meters. `gps position 600` waits longer |
 | `gps time` | sets the clock without a network, as `root` |
 | `gps raw` | what the receiver says (NMEA) |
 

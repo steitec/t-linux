@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #define PORT	"/dev/ttyS0"
+#define USABLE	18	/* dB; while it searches, a receiver reports noise of 6 to 14 dB too */
 
 struct gps {
 	long long time;		/* UTC, 0: not known */
@@ -25,9 +26,9 @@ struct gps {
 	int course;		/* thousandths of a degree, -1: standing */
 	int hdop;		/* hundredths */
 	int used;
-	struct seen {		/* satellites with a signal, by system */
+	struct seen {		/* satellites with a usable signal, by system */
 		char system;
-		int count, best;
+		int count, best, old;	/* old: from the second before */
 		unsigned char id[32];
 	} seen[6];
 };
@@ -38,7 +39,7 @@ static void usage(FILE *out)
 {
 	fputs("usage: gps                 position, speed and time, until q\n"
 	      "       gps position [SEC]  waits for a position and prints it:\n"
-	      "                           latitude longitude altitude\n"
+	      "                           latitude longitude altitude; SEC is 300\n"
 	      "       gps time            sets the clock, without a network\n"
 	      "       gps raw             what the receiver says (NMEA)\n", out);
 }
@@ -140,7 +141,7 @@ static long long when(const char *clock, const char *date)
 	return days * 86400 + h * 3600 + m * 60 + s;
 }
 
-/* Satellites in view, up to four in a sentence. Only those with a signal count. */
+/* Satellites in view, up to four in a sentence. Only those with a usable signal count. */
 static void satellites(struct gps *g, char **field, int n)
 {
 	int i, id, level;
@@ -150,14 +151,15 @@ static void satellites(struct gps *g, char **field, int n)
 		s++;
 	if (i == 6 || n < 4)
 		return;
-	if (!s->system || !strcmp(field[2], "1")) {
+	/* a receiver may send several lists a second, u-blox one without levels */
+	if (!s->system || s->old) {
 		memset(s, 0, sizeof(*s));
 		s->system = field[0][1];
 	}
 	for (i = 4; i + 3 < n; i += 4) {
 		id = fixed(field[i], 0) & 255;
 		level = fixed(field[i + 3], 0);
-		if (level <= 0 || s->id[id / 8] & 1 << id % 8)
+		if (level < USABLE || s->id[id / 8] & 1 << id % 8)
 			continue;
 		s->id[id / 8] |= 1 << id % 8;
 		s->count++;
@@ -170,7 +172,7 @@ static void satellites(struct gps *g, char **field, int n)
 static int parse(struct gps *g, char *line)
 {
 	char *field[24];
-	int n = split(line, field, 24);
+	int i, n = split(line, field, 24);
 	const char *kind;
 
 	if (!n)
@@ -179,6 +181,8 @@ static int parse(struct gps *g, char *line)
 		return 1;
 	kind = field[0] + 2;
 	if (!strcmp(kind, "RMC") && n >= 10) {
+		for (i = 0; i < 6; i++)
+			g->seen[i].old = 1;
 		g->time = when(field[1], field[9]);
 		g->speed = fixed(field[7], 3);
 		g->course = *field[8] ? fixed(field[8], 3) : -1;
@@ -444,8 +448,8 @@ static void show(FILE *out, const struct gps *g, int silent, int tty)
 	if (tty)
 		fputs("\033[H", out);
 	fprintf(out, "%s%s", silent ? "The receiver is silent" : g->fix ? "Position found" :
-		seen ? "Searching, this takes about a minute" :
-		"No satellites, it needs a view of the sky", eol);
+		seen ? "Searching, up to 10 minutes. Let it lie still" :
+		"No usable satellites, it needs a view of the sky", eol);
 	fputs(eol, out);
 	number(n, sizeof(n), abs(g->lat), 6);
 	fprintf(out, "Latitude    %s%s%s", g->fix ? n : "-", !g->fix ? "" : g->lat < 0 ? " S" : " N", eol);
@@ -463,7 +467,7 @@ static void show(FILE *out, const struct gps *g, int silent, int tty)
 		fprintf(out, "Speed       %s km/h, course %d%s", n, g->course / 1000, eol);
 	else
 		fprintf(out, "Speed       %s km/h%s", n, eol);
-	fprintf(out, "Satellites  %d received", seen);
+	fprintf(out, "Satellites  %d usable", seen);
 	if (seen)
 		fprintf(out, " (best %d dB)", best);
 	fprintf(out, ", %d used%s", g->used, eol);
@@ -527,7 +531,7 @@ static int live(void)
 
 int main(int argc, char **argv)
 {
-	int seconds = 60;
+	int seconds = 300;
 
 	if (argc == 2 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help") || !strcmp(argv[1], "help"))) {
 		usage(stdout);
