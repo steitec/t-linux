@@ -1,0 +1,14 @@
+--- a/jobs.c
++++ b/jobs.c
+@@ -105,7 +105,10 @@
+ #endif
+ 
+ /* XXX for now */
+-#define PIDSTAT_TABLE_SZ 4096
++/* 16 KB of 69 KB of data: with 4 KB the data fits into a block of 64 KB.
++   After some time there is often no larger one.  It is a hash table, its
++   size limits nothing. */
++#define PIDSTAT_TABLE_SZ 1024
+ #define BGPIDS_TABLE_SZ 512
+ 
+ /* Flag values for second argument to delete_job */

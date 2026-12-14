@@ -10,12 +10,14 @@ apply_program_patch "$source_dir" bash-fork.patch
 apply_program_patch "$source_dir" bash-help-cross.patch
 apply_program_patch "$source_dir" bash-pid-cache.patch
 apply_program_patch "$source_dir" bash-vfork.patch
+apply_program_patch "$source_dir" bash-pid-table.patch
 # Compiles the patched bgp_resize() out of jobs.c into a host fixture.
 python3 "$programs_dir/test-bash-pid-cache.py" "$source_dir" "$programs_out/bash-pid-cache-test"
 staging="$build_dir/build-buildroot-esp32s3_devkit_c1_16m/staging"
 export CPPFLAGS="-I$staging/usr/include"
 export CFLAGS="$CFLAGS -Oz -flto --sysroot=$staging"
-export LDFLAGS="$LDFLAGS --sysroot=$staging -L$staging/usr/lib -Wl,-rpath-link,$staging/usr/lib"
+# The kernel adds a page to the stack: 60 KB need a block of 64, 64 KB one of 128.
+export LDFLAGS="${LDFLAGS/stack-size=65536/stack-size=61440} --sysroot=$staging -L$staging/usr/lib -Wl,-rpath-link,$staging/usr/lib"
 cd "$source_dir"
 if [[ -f Makefile ]]; then make clean; fi
 bash_cv_getcwd_malloc=yes bash_cv_job_control_missing=present \
@@ -31,4 +33,11 @@ make -C builtins helpdoc
 install -m 755 bash "$programs_out/bash.debug"
 "$prefix-strip" --strip-unneeded -R .xt.prop -R .xt.lit -o "$programs_out/bash" bash
 "$prefix-size" "$programs_out/bash"
+# Without a free block of 128 KB a larger bash does not start, and nobody can log in.
+read -r data stack < <("$prefix-readelf" -lW "$programs_out/bash" |
+    awk '$1 == "LOAD" && / RW / { data = $6 } $1 == "GNU_STACK" { stack = $6 } END { print data, stack }')
+echo "data $((data)), stack $((stack))"
+if (( data == 0 || data > 65536 || stack == 0 || stack > 61440 )); then
+    echo "bash needs a block of 128 KB"; exit 1
+fi
 "$prefix-readelf" -d "$programs_out/bash" | sed -n '/NEEDED/p'
