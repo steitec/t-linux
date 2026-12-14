@@ -31,8 +31,9 @@ are from a real start.</sub></p>
 - `/home` on the SD card, if you like
 - Screen off after a while, and `poweroff` with a click to wake it up
 - `beep` for your scripts
+- `gps` shows position, speed and time on a T-Deck Plus
 
-Not supported: LoRa, the microphone, music, GPS.
+Not supported: LoRa, the microphone, music.
 
 ## Get started
 

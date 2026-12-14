@@ -53,7 +53,7 @@ def pack(selected, output):
     if not base.is_file():
         raise SystemExit('Missing baseline image. Run make-image.sh/compact-image.sh first; see README.')
     sources = [OUT / PACKAGES[n]['source'] for n in selected]
-    sources += [PROGRAMS / name for name in ('busybox-with-netcat', 'process-test', 'programbench', 'jobq', 'dtach', 'mke2fs', 'statusbar', 'tmenu', 'beep')]
+    sources += [PROGRAMS / name for name in ('busybox-with-netcat', 'process-test', 'programbench', 'jobq', 'dtach', 'mke2fs', 'statusbar', 'tmenu', 'beep', 'gps')]
     missing = [str(p) for p in sources if not p.is_file()]
     if missing:
         raise SystemExit('Missing compiled artifacts (nothing flashed):\n' + '\n'.join(missing))
@@ -105,6 +105,7 @@ def pack(selected, output):
         install(PROGRAMS / 'statusbar', tree / 'usr/sbin/statusbar')
         install(PROGRAMS / 'tmenu', tree / 'usr/sbin/tmenu')
         install(PROGRAMS / 'beep', tree / 'usr/bin/beep')
+        install(PROGRAMS / 'gps', tree / 'usr/bin/gps')
         install(PROGRAMS / 'mke2fs', tree / 'usr/sbin/mke2fs')
         install(PROGRAMS / 'e2fsprogs-1.47.0/NOTICE', tree / 'usr/share/licenses/e2fsprogs/NOTICE', 0o644)
         for name in ('groups',):
@@ -194,6 +195,7 @@ def main():
             run('bash', HERE / 'build-statusbar.sh')
             run('bash', HERE / 'build-tmenu.sh')
             run('bash', HERE / 'build-beep.sh')
+            run('bash', HERE / 'build-gps.sh')
             commands = [('busybox', HERE / 'build-netcat.sh', None)]
             for name in selected:
                 if name in ('dash', 'make'): commands.append((name, EXP / 'fork/real/build.sh', name))

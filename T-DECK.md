@@ -1,7 +1,8 @@
 # T-Linux on the LilyGO T-Deck
 
 Linux with display, keyboard, trackball, touch, SD card, battery and speaker of
-the T-Deck. Not supported: LoRa, the microphone, music, GPS.
+the T-Deck, and the GPS of the T-Deck Plus. Not supported: LoRa, the microphone,
+music.
 
 | | |
 |---|---|
@@ -134,6 +135,7 @@ on the display.
 | `beep` | a tone; `beep 880 200` is 880 Hz for 200 ms |
 | `beep error` | two low tones, for scripts: `my-script \|\| beep error` |
 | `beep volume low` | or `off`, `high`; also for the beep of the start |
+| `gps` | position, speed and time, see below |
 | `sd` | state of the SD card |
 | `sd eject` | before taking it out |
 | `sd setup` | puts `/home` on the card, **erases it** |
@@ -159,6 +161,20 @@ The settings are kept over a restart.
 first one log in again, then the name is enough. They are in `/home/apps` and
 survive an update. Each one takes its code from the RAM; when there is too
 little, close something else first.
+
+### GPS
+
+The T-Deck Plus has a GPS receiver. Under the open sky it finds its position in
+about a minute, inside a house often not at all.
+
+| Command | Does |
+|---|---|
+| `gps` | position, altitude, speed, satellites and time; `q` ends it. Also in the menu under Programs |
+| `gps position` | waits up to a minute for a position and prints it, for scripts: latitude, longitude, altitude in meters. `gps position 300` waits longer |
+| `gps time` | sets the clock without a network, as `root` |
+| `gps raw` | what the receiver says (NMEA) |
+
+South and west are negative. One program at a time can use the receiver.
 
 ### SD card
 

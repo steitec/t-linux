@@ -76,6 +76,7 @@ apply)
 	need_root
 	apply
 	beep apply || :
+	gps apply || :
 	# the menu, opened by holding the trackball
 	start-stop-daemon -S -q -b -m -p "$MENUPID" -x /usr/sbin/tmenu || : ;;
 off)

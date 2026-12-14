@@ -575,6 +575,7 @@ class DisplayTests(Base):
         self.line = self.dir / 'line'
         self.fake('start-stop-daemon', f'echo "ssd $*" >> {self.log}')
         self.fake('beep', f'echo "beep $*" >> {self.log}')
+        self.fake('gps', f'echo "gps $*" >> {self.log}')
         self.script = self.install('usr/bin/display', [
             ('/sys/class/graphics/fb0/status', self.line),
             ('/etc/display.conf', self.conf), ('/dev/tty1', self.tty),
@@ -621,10 +622,12 @@ class DisplayTests(Base):
         self.display('apply')
         self.assertIn('-x /usr/sbin/tmenu', self.calls())
         self.assertIn('beep apply', self.calls())
+        self.assertIn('gps apply', self.calls())
         self.log.write_text('')
         self.assertEqual(self.display('8').returncode, 0)
         self.assertNotIn('tmenu', self.calls())
         self.assertNotIn('beep', self.calls())
+        self.assertNotIn('gps', self.calls())
 
     def test_an_active_trigger_is_not_set_again(self):
         trigger = self.sys / 'keys/trigger'
