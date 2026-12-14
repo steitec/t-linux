@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:40:00 +0100
+Subject: [PATCH] esp32s3 dts: no console on the GPS receiver
+
+The T-Deck Plus has its GPS receiver on ttyS0. The kernel never shuts down
+a port with a console, so it went on reading after gps had closed it, at
+another speed than the receiver. It took the garbage for BREAK and SysRq
+commands, and one of these restarts the system. The console is on USB.
+---
+--- a/arch/xtensa/boot/dts/esp32s3.dtsi
++++ b/arch/xtensa/boot/dts/esp32s3.dtsi
+@@ -8,7 +8,7 @@
+ 	interrupt-parent = <&pic>;
+ 
+ 	chosen {
+-		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=tty0 console=ttyS0,115200n8 console=ttyGS3 rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
++		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=tty0 console=ttyGS3 rw root=mtd:rootfs rootfstype=cramfs panic=10 panic_console_replay ";
+ 	};
+ 
+ 	aliases {
