@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 23:10:00 +0100
+Subject: [PATCH] mm: nommu: a failed allocation is a warning
+
+As an error it is printed on the display, into the middle of whatever runs
+there: an editor or file manager looks frozen afterwards. Often the program
+goes on with a smaller block, and otherwise it says so itself. The message
+stays in dmesg.
+---
+--- a/mm/nommu.c
++++ b/mm/nommu.c
+@@ -1019,7 +1019,7 @@
+ 	return ret;
+ 
+ enomem:
+-	pr_err("Allocation of length %lu from process %d (%s) failed\n",
++	pr_warn("Allocation of length %lu from process %d (%s) failed\n",
+ 	       len, current->pid, current->comm);
+ 	show_mem();
+ 	return -ENOMEM;

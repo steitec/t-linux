@@ -9,6 +9,8 @@ The versions of T-Linux. What came before is in
   the file manager `nnn`
 - Fixed: `curl` hung on sites with an RSA certificate, GitHub Pages among them
 - Fixed: `curl` needs less memory in one piece
+- Fixed: a kernel message about memory was printed into the middle of a running
+  program. It is in `dmesg` only now
 
 ## 0.1.0 - 2026-12-13
 
