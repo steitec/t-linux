@@ -118,6 +118,11 @@ class AppTests(unittest.TestCase):
     def test_search_takes_the_word_literally(self):
         self.assertIn('Nothing found', self.app('search', '.*', code=1))
 
+    def test_search_into_a_closed_pipe(self):
+        real = shutil.which('awk')
+        self.fake('awk', f'{real} "$@"; kill -PIPE $$')
+        self.assertNotIn('Nothing found', self.app('search'))
+
     def test_search_without_root(self):
         self.fake('id', 'echo 1000')
         self.assertIn('hello', self.app('search'))
@@ -209,9 +214,57 @@ class AppTests(unittest.TestCase):
         self.unchanged('install', 'hello', message='WiFi', APP_URL='http://127.0.0.1:1')
         self.unchanged('search', message='WiFi', APP_URL='http://127.0.0.1:1')
 
+    def curl_fails(self, times, body):
+        """curl that does body the first times, then works; counts in calls"""
+        self.fake('curl', f'echo x >> {self.dir}/calls\n'
+                          f'if [ $(wc -l < {self.dir}/calls) -le {times} ]; then {body}; fi\n'
+                          f'exec {shutil.which("curl")} "$@"')
+        self.fake('sleep', 'exit 0')
+
+    def calls(self):
+        return len((self.dir / 'calls').read_text().splitlines())
+
+    NO_MEMORY = ('echo "curl: (%d) Error reading ca cert file x - mbedTLS: (-0x3F80) '
+                 'PK - Memory allocation failed" >&2; exit %d')
+
     def test_no_memory_for_curl(self):
-        self.fake('curl', 'kill -SEGV $$')
-        self.unchanged('search', message='memory')
+        for body in ('kill -SEGV $$', self.NO_MEMORY % (77, 77), self.NO_MEMORY % (35, 35), 'exit 27'):
+            (self.dir / 'calls').unlink(missing_ok=True)
+            self.curl_fails(99, body)
+            self.unchanged('search', message='app: not enough free memory')
+            self.assertEqual(self.calls(), 4, body)
+
+    def test_memory_comes_back(self):
+        for body in ('kill -SEGV $$', self.NO_MEMORY % (77, 77)):
+            (self.dir / 'calls').unlink(missing_ok=True)
+            self.curl_fails(3, body)
+            out = self.app('search')
+            self.assertIn('hello', out)
+            self.assertNotIn('memory', out)
+            self.assertNotIn('egmentation', out)
+
+    def test_cache_is_given_back_before_the_next_try(self):
+        (self.dir / 'proc/sys/vm').mkdir(parents=True)
+        drop = self.dir / 'proc/sys/vm/drop_caches'
+        drop.write_text('0\n')
+        self.app('search')
+        self.assertEqual(drop.read_text(), '0\n')
+        self.curl_fails(1, 'exit 27')
+        self.app('search')
+        self.assertEqual(drop.read_text(), '3\n')
+
+    def test_other_errors_are_final(self):
+        for code, message in ((60, 'secure'), (77, 'secure'), (6, 'WiFi')):
+            (self.dir / 'calls').unlink(missing_ok=True)
+            self.curl_fails(99, f'echo "curl: ({code}) something" >&2; exit {code}')
+            self.unchanged('search', message=message)
+            self.assertEqual(self.calls(), 1)
+
+    def test_interrupted_while_loading(self):
+        self.curl_fails(99, 'kill -INT $$')
+        out = self.app('search', code=130)
+        self.assertEqual(self.calls(), 1)
+        self.assertNotIn('app:', out)
 
     def test_date_not_set(self):
         self.fake('curl', 'exit 60')

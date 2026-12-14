@@ -11,6 +11,9 @@ The versions of T-Linux. What came before is in
 - Fixed: `curl` needs less memory in one piece
 - Fixed: a kernel message about memory was printed into the middle of a running
   program. It is in `dmesg` only now
+- Fixed: logging in and `bash` failed when memory was short. `bash` does
+  without blocks of 128 KB now
+- `app` tries again when memory is short, and says so if that was the reason
 
 ## 0.1.0 - 2026-12-13
 
