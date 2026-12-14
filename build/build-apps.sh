@@ -12,7 +12,7 @@ SRC=$ROOT/build-output/apps-src
 IMAGE=$(cat "$WORK/container-image-id.txt")
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-[ $# -gt 0 ] || set -- $(cd "$ROOT/apps" && ls -d -- */ | tr -d /)
+[ $# -gt 0 ] || set -- $(cd "$ROOT/apps" && ls */app.conf | cut -d / -f 1)
 
 cramfsck=$WORK/refs/esp32-linux-build/build/build-buildroot-esp32s3_devkit_c1_16m/host/bin/cramfsck
 "$cramfsck" -v "$WORK/artifacts/rootfs.cramfs" | sed -nE 's#.* (/usr)?/lib/([^/ ]+\.so[^/ ]*)( .*)?$#\2#p' > "$TMP/libs"

@@ -22,7 +22,7 @@ from check_long_loops import long_loops
 
 HEAD = '#t-linux-apps 1'
 # After some time there is no larger free block, however much memory is free.
-CODE_LIMIT = 128 * 1024
+SEGMENT_LIMIT = 64 * 1024
 STACK = 61440
 
 
@@ -36,7 +36,7 @@ def read_conf(path):
 
 
 def elf_info(data):
-    """Needed libraries, size of the largest code segment, size of the stack."""
+    """Needed libraries, size of the largest segment, size of the stack."""
     phoff, = struct.unpack_from('<I', data, 28)
     phsize, phnum = struct.unpack_from('<HH', data, 42)
     segments = [struct.unpack_from('<8I', data, phoff + n * phsize) for n in range(phnum)]
@@ -61,9 +61,10 @@ def elf_info(data):
             elif tag == 5:
                 strings = offset(value)
     names = [data[strings + n:data.index(b'\0', strings + n)].decode() for n in needed]
-    code = max((s[5] for s in loads if s[6] & 1), default=0)
+    # the kernel takes whole pages
+    largest = max(((s[5] + s[2] % 4096 + 4095) // 4096 * 4096 for s in loads), default=0)
     stack = next((s[5] for s in segments if s[0] == 0x6474e551), 0)
-    return names, code, stack
+    return names, largest, stack
 
 
 def check(tree, libs):
@@ -82,10 +83,10 @@ def check(tree, libs):
         if data[:4] != b'\x7fELF':
             continue
         name = path.relative_to(tree)
-        needed, code, stack = elf_info(data)
+        needed, largest, stack = elf_info(data)
         problems += [f'{name}: {lib} is not in the image' for lib in needed if lib not in libs]
-        if code > CODE_LIMIT:
-            problems.append(f'{name}: {code // 1024} KB of code, the limit is {CODE_LIMIT // 1024}')
+        if largest > SEGMENT_LIMIT:
+            problems.append(f'{name}: {largest // 1024} KB in one piece, the limit is {SEGMENT_LIMIT // 1024}')
         if stack != STACK and path.parent.name == 'bin':
             problems.append(f'{name}: stack of {stack} bytes instead of {STACK}')
         if long_loops(data):

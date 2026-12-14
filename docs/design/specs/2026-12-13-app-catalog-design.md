@@ -104,7 +104,7 @@ signature would, and is left out for now.
   the source, description, measured RAM, licence) and `build.sh`.
 - `build/build-apps.sh [NAME]` builds in the container of the image and makes
   the archives and `index.txt`. It refuses a program that needs a library the
-  image does not have, one with more than 128 KB of code in one piece, a stack
+  image does not have, one with more than 64 KB of code or data in one piece, a stack
   other than 60 KB, and one that `check_long_loops.py` complains about.
   The archive contains the licence.
 - `build/publish-apps.sh` puts them into `apps/` on `gh-pages`.
@@ -118,25 +118,34 @@ does its work. Measured on 2026-12-13, built with `-Os`:
 
 | Program | Code in one piece | Starts | |
 |---|---|---|---|
-| `lua` 5.4.7 | 115 + 93 KB | 25 of 25 | in, in two parts; about 300 KB of RAM; pipes and other programs work |
-| `ncdu` 1.20 | 68 KB | 25 of 25 | in; about 400 KB of RAM; wants more columns than the display has, works at 53 x 23 with a smaller limit |
-| `nnn` 5.3 | 100 KB | 25 of 25 | in; file manager, about 450 KB of RAM; help, editor, copy and delete work at 53 x 23 |
+| `lua` 5.4.7 | five parts | 25 of 25 | in; about 300 KB of RAM; pipes and other programs work |
+| `ncdu` 1.20 | two parts | 25 of 25 | in; about 400 KB of RAM; wants more columns than the display has, works at 53 x 23 with a smaller limit |
+| `nnn` 5.3 | three parts | 25 of 25 | in; file manager, about 450 KB of RAM; help, editor, copy and delete work at 53 x 23 |
 | `calcurse` 4.8.1 | 244 KB | 25 of 25 without its interface | out: the interface takes all the memory and crashes |
 | `rsync` 3.3.0 | 411 KB | - | out: too large |
 | `jq` 1.7.1 | 308 KB | 0 of 25 | out: needs a free block of 512 KB |
 
-Code up to 128 KB in one piece is the limit, since the kernel takes a block of
-the next power of two. 256 KB worked on a fresh system only: after an hour no
-such block was left, and `lua` in one piece crashed every time. Now its core is
-a library in `lib/` of the package, which is loaded for itself.
+The limit is 64 KB in one piece, for code and for data, since the kernel takes a
+block of the next power of two. Blocks of 64 KB are what the programs of the
+system need as well. Larger ones are a matter of luck: with 128 KB the packages
+started 25 times out of 25 after a restart, and `nnn` crashed on the display
+three minutes later. So the programs are split. Each library in `lib/` of a
+package is loaded for itself. `apps/split_asm.py` does it for `nnn`, which is
+one large C file; it also has four contexts instead of eight now, for the data.
 
-After 12 rounds of downloads, file searches and writing, `lua`, `ncdu` and `nnn`
-started 25 times out of 25, the last two with their interface. Once, with the
-`curl` of 0.1.0, `nnn` found no block after such a load and failed 25 times; it
-did not happen again in six rounds. `CONFIG_PAGE_BLOCK_MAX_ORDER=5` in the
-kernel made no difference and is not used.
+The test that counts: a little program takes all free blocks of 128 KB, then the
+package is started 25 times.
 
- `-Oz` with `-flto` is no way to get below it: `lua` and `jq`
+| | in one piece | split |
+|---|---|---|
+| `nnn` | 0 of 25 | 25 of 25 |
+| `ncdu` | 0 of 25 | 25 of 25 |
+| `lua` | - | 24 of 25 |
+
+`CONFIG_PAGE_BLOCK_MAX_ORDER=5` in the kernel made no difference that could be
+measured and is not used.
+
+`-Oz` with `-flto` is no way to get smaller: `lua` and `jq`
 crashed or calculated wrong with it, so packages are built with `-Os`.
 
 What else packages need:

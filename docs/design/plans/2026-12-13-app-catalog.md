@@ -10,7 +10,7 @@ pushed without a go from the user.
 
 - `app` is POSIX sh for BusyBox hush without MMU; no bashisms, no `local`.
 - Everything is English. Output fits 53 columns.
-- Packages: `-Os`, stack 61440, code segment at most 128 KB (was 256, see the spec), libraries only from
+- Packages: `-Os`, stack 61440, segments of at most 64 KB (was 256, see the spec), libraries only from
   the image, no long hardware loops, 25 of 25 starts on the device.
 - `index.txt`: `#t-linux-apps 1`, then
   `name version t-linux size ram sha256 file description`, separated by tabs.
@@ -58,7 +58,7 @@ pushed without a go from the user.
 `pack(tree, name, conf, out) -> Path`, `write_index(out)`. Archives are the same
 bytes for the same input.
 
-- [x] Tests: foreign library, code over 128 KB, stack not 61440, long loop, no
+- [x] Tests: foreign library, segment over 64 KB, stack not 61440, long loop, no
       licence, no `bin/`; same archive twice; `index.txt` accepted by `app`.
 - [x] `apps/lua`, `apps/ncdu` (limit of columns 60 to 50), `apps/nnn` (`vfork`,
       no inotify, narrow ncurses, `musl-fts`), from the trial builds.

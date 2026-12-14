@@ -81,9 +81,10 @@ build/publish-apps.sh build-output/apps-out
 ```
 
 `publish-apps.sh` replaces the whole catalog by what `index.txt` names.
-`build/app_packages.py` refuses what would not run, above all more than 128 KB of
-code in one piece: the kernel needs a free block of that size, and larger ones
-are gone after some time. Before a new program goes in, start it 25 times on a
+`build/app_packages.py` refuses what would not run, above all more than 64 KB of
+code or data in one piece: the kernel needs a free block of that size, and larger
+ones are gone after some time. Larger programs are split into libraries, see
+`apps/lua/build.sh`, and `apps/split_asm.py` for a single large C file. Before a new program goes in, start it 25 times on a
 T-Deck with its interface shown, also after some hours of use. To try a catalog
 before it is public, serve the directory with `python3 -m http.server` and set
 `APP_URL` on the T-Deck. The reasons are in

@@ -162,6 +162,7 @@ jobs:
       - name: Package and publishing tests
         run: |
           python3 build/test-app-packages.py
+          python3 build/test-split-asm.py
           python3 build/test-publish.py
 
       - name: The board scripts again, under BusyBox hush

@@ -53,7 +53,7 @@ class PackageTests(unittest.TestCase):
 
     def test_good_package(self):
         self.assertEqual(self.problems(), '')
-        self.assertEqual(self.problems(code=128 * 1024), '')
+        self.assertEqual(self.problems(code=64 * 1024), '')
 
     def test_own_library(self):
         (self.tree / 'lib').mkdir()
@@ -66,7 +66,7 @@ class PackageTests(unittest.TestCase):
 
     def test_problems(self):
         self.assertIn('libfoo.so.1 is not in the image', self.problems(needed=('libc.so.0', 'libfoo.so.1')))
-        self.assertIn('the limit is 128', self.problems(code=128 * 1024 + 4))
+        self.assertIn('the limit is 64', self.problems(code=64 * 1024 + 4))
         self.assertIn('stack of 65536', self.problems(stack=65536))
         self.assertIn('hardware loop', self.problems(extra=LONG_LOOP))
 

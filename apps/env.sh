@@ -14,6 +14,16 @@ export CFLAGS="$CFLAGS --sysroot=$staging -I$staging/usr/include -include /tmp/f
 export LDFLAGS="${LDFLAGS/stack-size=65536/stack-size=61440} --sysroot=$staging -L$staging/usr/lib -Wl,-rpath-link,$staging/usr/lib"
 export PKG_CONFIG=false	# would find the libraries of the container
 
+# no_clash FILE...: names in the parts of a program must not be in a library of the image
+no_clash() {
+    local libs=$(find -L "$staging/lib" "$staging/usr/lib" -maxdepth 1 -name 'libc.so.0' -o -maxdepth 1 -name 'libncurses.so.6')
+    "$prefix-nm" -D --defined-only $libs |
+        awk 'NF==3 {print $3}' | sort -u > /tmp/system
+    "$prefix-nm" -D --defined-only "$@" | awk 'NF==3 && $3 !~ /^(_|main$)/ {print $3}' | sort -u > /tmp/own
+    [ -s /tmp/system ] && [ -s /tmp/own ]
+    if comm -12 /tmp/system /tmp/own | grep .; then echo "these names are in the system too"; return 1; fi
+}
+
 # program FILE: stripped into bin/ of the package
 program() {
     mkdir -p "$DEST/bin"
