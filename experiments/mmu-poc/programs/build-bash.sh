@@ -11,10 +11,11 @@ apply_program_patch "$source_dir" bash-help-cross.patch
 apply_program_patch "$source_dir" bash-pid-cache.patch
 apply_program_patch "$source_dir" bash-vfork.patch
 apply_program_patch "$source_dir" bash-pid-table.patch
+apply_program_patch "$source_dir" bash-stack.patch
 # Compiles the patched bgp_resize() out of jobs.c into a host fixture.
 python3 "$programs_dir/test-bash-pid-cache.py" "$source_dir" "$programs_out/bash-pid-cache-test"
 staging="$build_dir/build-buildroot-esp32s3_devkit_c1_16m/staging"
-export CPPFLAGS="-I$staging/usr/include"
+export CPPFLAGS="-I$staging/usr/include -DSHELL_STACK_SIZE=61440"	# as in LDFLAGS
 export CFLAGS="$CFLAGS -Oz -flto --sysroot=$staging"
 # The kernel adds a page to the stack: 60 KB need a block of 64, 64 KB one of 128.
 export LDFLAGS="${LDFLAGS/stack-size=65536/stack-size=61440} --sysroot=$staging -L$staging/usr/lib -Wl,-rpath-link,$staging/usr/lib"

@@ -13,6 +13,8 @@ The versions of T-Linux. What came before is in
   program. It is in `dmesg` only now
 - Fixed: logging in and `bash` failed when memory was short. `bash` does
   without blocks of 128 KB now
+- Fixed: functions of `bash` that call themselves too often overwrote the memory of
+  others. They end with an error now
 - `app` tries again when memory is short, and says so if that was the reason
 
 ## 0.1.0 - 2026-12-13

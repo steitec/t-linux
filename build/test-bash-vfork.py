@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host check for programs/bash-vfork.patch.
+"""Host check for programs/bash-vfork.patch and bash-stack.patch.
 
 Builds the patched bash natively under AddressSanitizer and drives the vfork
 path on a pty, so job control is on. This is how the use-after-free in the
@@ -20,7 +20,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 PROGRAMS = ROOT / 'experiments/mmu-poc/programs'
 TARBALL_NAMES = ('bash-5.2.37.tar.gz',)
-PATCHES = ('bash-fork.patch', 'bash-vfork.patch')
+PATCHES = ('bash-fork.patch', 'bash-vfork.patch', 'bash-stack.patch')
 
 
 def find_tarball():
@@ -47,7 +47,7 @@ class BashVforkTests(unittest.TestCase):
             subprocess.run(['patch', '-p1', '--batch', '--forward', '-i', str(PROGRAMS / name)],
                            cwd=src, check=True, stdout=subprocess.DEVNULL)
         env = {**os.environ, 'CC': 'cc -std=gnu17',
-               'CFLAGS': '-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -w',
+               'CFLAGS': '-DSHELL_STACK_SIZE=4194304 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -w',
                'LDFLAGS': '-fsanitize=address,undefined'}
         subprocess.run(['./configure', '--without-bash-malloc', '--disable-nls'], cwd=src,
                        env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -111,6 +111,16 @@ class BashVforkTests(unittest.TestCase):
 
     def test_many_commands(self):
         self.check('i=0; while [ $i -lt 200 ]; do /bin/true; i=$((i+1)); done; echo N=$i', 'N=200')
+
+    def test_endless_recursion_is_an_error(self):
+        message = 'nested too deeply'
+        self.check('f() { f; }; f; echo NOT REACHED', message)
+        self.check('f() { if true; then for i in 1; do f; done; fi; }; f', message)
+        self.check('f() { eval f; }; x=$(f 2>&1); echo "IN=$x"', message)
+        self.check('a=a; echo $((a))', 'recursion level exceeded')
+
+    def test_recursion_that_fits(self):
+        self.check('f() { if [ $1 = 0 ]; then echo END; else f $(($1 - 1)); fi; }; f 100', 'END')
 
 
 if __name__ == '__main__':

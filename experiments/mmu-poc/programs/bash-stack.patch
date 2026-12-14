@@ -1,0 +1,80 @@
+--- a/execute_cmd.c
++++ b/execute_cmd.c
+@@ -297,6 +297,22 @@
+     ? line_number_for_err_trap \
+     : executing_line_number ()
+ 
++#if defined (SHELL_STACK_SIZE)
++/* Without an MMU nothing stops a stack that grows too far: it overwrites the
++   memory of others, the page cache among them.  The last quarter of the stack
++   is kept for what runs between two checks. */
++char *shell_stack_base;
++
++int
++stack_is_short ()
++{
++  char *here;
++
++  here = (char *)__builtin_frame_address (0);
++  return (shell_stack_base && shell_stack_base - here > SHELL_STACK_SIZE / 4 * 3);
++}
++#endif
++
+ /* A sort of function nesting level counter */
+ int funcnest = 0;
+ int funcnest_max = 0;
+@@ -609,6 +625,15 @@
+   if (command == 0)
+     return (EXECUTION_SUCCESS);
+ 
++#if defined (SHELL_STACK_SIZE)
++  if (stack_is_short ())
++    {
++      internal_error (_("commands nested too deeply, the stack is used up"));
++      funcnest = 0;
++      jump_to_top_level (DISCARD);
++    }
++#endif
++
+   QUIT;
+   run_pending_traps ();
+ 
+--- a/execute_cmd.h
++++ b/execute_cmd.h
+@@ -73,6 +73,10 @@
+ extern void dispose_fd_bitmap PARAMS((struct fd_bitmap *));
+ extern void close_fd_bitmap PARAMS((struct fd_bitmap *));
+ extern int executing_line_number PARAMS((void));
++#if defined (SHELL_STACK_SIZE)
++extern char *shell_stack_base;
++extern int stack_is_short PARAMS((void));
++#endif
+ extern int execute_command PARAMS((COMMAND *));
+ extern int execute_command_internal PARAMS((COMMAND *, int, int, int, struct fd_bitmap *));
+ extern int shell_execve PARAMS((char *, char **, char **));
+--- a/expr.c
++++ b/expr.c
+@@ -259,6 +259,10 @@
+ {
+   EXPR_CONTEXT *context;
+ 
++#if defined (SHELL_STACK_SIZE)
++  if (stack_is_short ())
++    evalerror (_("expression recursion level exceeded"));
++#endif
+   if (expr_depth >= MAX_EXPR_RECURSION_LEVEL)
+     evalerror (_("expression recursion level exceeded"));
+ 
+--- a/shell.c
++++ b/shell.c
+@@ -394,6 +394,10 @@
+   USE_VAR(saverst);
+ #endif
+ 
++#if defined (SHELL_STACK_SIZE)
++  shell_stack_base = (char *)__builtin_frame_address (0);
++#endif
++
+   /* Catch early SIGINTs. */
+   code = setjmp_nosigs (top_level);
+   if (code)
