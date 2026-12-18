@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 19:40:00 +0100
+Subject: [PATCH] mm: nommu: no OOM killer under nommu_region_sem
+
+do_mmap() holds nommu_region_sem while it allocates the memory of a private
+mapping. Up to 32 KB the page allocator never gives up: it calls the OOM killer
+and waits for the victim. To give its memory back the victim needs
+nommu_region_sem, in delete_vma(), and nothing moves any more. Six logins over
+SSH at once were enough; the board answered pings and nothing else.
+
+Let the allocation fail. The program does not start, as it has always been
+with larger blocks, and the message below says so.
+---
+--- a/mm/nommu.c
++++ b/mm/nommu.c
+@@ -967,9 +967,13 @@
+ 	/*
+ 	 * For a large block the allocator reclaims only once and gives up, even
+ 	 * if most of the memory is page cache. Go on while there is some.
++	 *
++	 * No OOM killer here: we hold nommu_region_sem, and a victim cannot exit
++	 * without it. A small block would wait for that forever.
+ 	 */
+ 	for (tries = 0; ; tries++) {
+-		base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
++		base = alloc_pages_exact(total << PAGE_SHIFT,
++					 GFP_KERNEL | __GFP_RETRY_MAYFAIL | __GFP_NOWARN);
+ 		if (base)
+ 			break;
+ 		if (tries >= 32 || fatal_signal_pending(current) ||

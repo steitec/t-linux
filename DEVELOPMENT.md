@@ -512,6 +512,14 @@ that one directory match `new-files/` exactly.
    for FDPIC in `package-patches/mbedtls/`, and `build/check_long_loops.py`
    refuses an image that has such a loop anywhere. Use it on every program that
    is built for the T-Deck.
+18. **Kernel, incident 18**: six logins over SSH at once, and the board answered
+   pings and nothing else, in about half of the tries. `sysrq-t` showed processes
+   that could not end: they waited in `delete_vma()` for `nommu_region_sem`.
+   `do_mmap()` holds it while it allocates, and for up to 32 KB the allocator
+   calls the OOM killer and waits for the victim, which needs that lock to give
+   its memory back. Patch 0088 lets the allocation fail instead. To see such a
+   hang, start a shell beforehand that writes to `/proc/sysrq-trigger` after a
+   `read -t`: once it hangs nothing can be started any more.
 
 ## What's here
 
