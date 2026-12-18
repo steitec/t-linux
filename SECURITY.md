@@ -26,7 +26,7 @@ keep them private and separate from distributable build artifacts.
 |---|---|
 | **Root password** | `changeme123` on every flashed board, until the first login replaces it |
 | **Telnet** | off until the first login picks it, **unencrypted** — password and session in clear text |
-| **SSH** | off until the first login picks it (`remote-login ssh` later); port 22, password or key until `remote-login port`/`auth` say otherwise; slow on this hardware |
+| **SSH** | off until the first login picks it (`remote-login ssh` later); port 22, password or key until `remote-login port`/`auth` say otherwise; four sessions at most; slow on this hardware |
 | **Bluetooth LE** | advertises as `Esp32-Linux`, **no pairing, no PIN** |
 | **HTTP status page** | off by default (`web-server on` enables it, and it stays on across reboots); no auth, plain HTTP |
 | **Firewall** | none. No firewall package ships in the image |

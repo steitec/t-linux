@@ -78,7 +78,7 @@ build/reproduce.sh
 | [CHANGELOG-BASE.md](CHANGELOG-BASE.md) | the versions of Linux-on-esp32-S3 before it |
 | [Wiki](https://github.com/steitec/t-linux/wiki) | the manual in single pages |
 
-The T-Deck drivers are kernel patches 0063 to 0087 in
+The T-Deck drivers are kernel patches 0063 to 0088 in
 [`new-files/board/espressif/esp32s3/patches/linux/`](new-files/board/espressif/esp32s3/patches/linux/).
 
 ## Credits and license

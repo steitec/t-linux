@@ -26,6 +26,10 @@ The versions of T-Linux. What came before is in
 - The kernel log takes 25 KB less memory
 - Fixed: when memory ran out, the kernel ended the program that renews the address,
   and the WiFi could be lost later
+- Fixed: the T-Deck could stand still when memory ran out, for example with six
+  logins over SSH at once
+- SSH: four sessions at the same time, one more is turned away. A connection that
+  does not log in is closed after 2 minutes instead of 5
 - `app` tries again when memory is short, and says so if that was the reason
 
 ## 0.1.0 - 2026-12-13
