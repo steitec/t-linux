@@ -1,9 +1,9 @@
 {
   "name": "T-Linux",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
-    { "chipFamily": "ESP32-S3", "parts": [ { "path": "t-linux-v0.1.0-firmware.bin", "offset": 65536 }, { "path": "t-linux-v0.1.0-linux.bin", "offset": 1310720 }, { "path": "t-linux-v0.1.0-rootfs.bin", "offset": 5505024 } ] }
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "t-linux-v0.2.0-bootloader.bin", "offset": 0 }, { "path": "t-linux-v0.2.0-firmware.bin", "offset": 65536 }, { "path": "t-linux-v0.2.0-linux.bin", "offset": 1310720 }, { "path": "t-linux-v0.2.0-rootfs.bin", "offset": 5505024 } ] }
   ]
 }
