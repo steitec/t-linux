@@ -106,7 +106,10 @@ class BashVforkTests(unittest.TestCase):
         self.check('/bin/cat <<< hs', 'hs')
 
     def test_signals_and_job_control(self):
-        self.check('/bin/sleep 5 & p=$!; kill -INT $p; wait $p; echo K=$?', 'K=130')
+        # The pause matters: bash itself, without our patches, loses a SIGINT that
+        # reaches the child between its last QUIT and restore_original_signals().
+        # The sanitizers slow the child down enough to hit that.
+        self.check('/bin/sleep 5 & p=$!; /bin/sleep 0.5; kill -INT $p; wait $p; echo K=$?', 'K=130')
         self.check('set -m; /bin/sleep 0.1; echo JC=$?', 'JC=0')
 
     def test_many_commands(self):
