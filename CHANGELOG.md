@@ -3,7 +3,7 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
-## Unreleased
+## 0.2.0 - 2026-12-18
 
 - New: `app` installs programs over WiFi. The first ones are `lua`, `ncdu` and
   the file manager `nnn`
