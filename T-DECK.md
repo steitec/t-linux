@@ -14,8 +14,8 @@ music.
 > This writes the whole chip: the old firmware, `/etc` and the internal
 > `/home` are gone. An SD card is not touched.
 
-The easy way is the [web flasher](https://steitec.github.io/t-linux/) in Chrome or
-Edge. With esptool:
+The easy way is the [web flasher](https://steitec.github.io/t-linux/) in Chrome,
+Edge or Firefox (151 or newer). With esptool:
 
 1. Download `t-linux-vX.Y.Z-full.bin` from the
    [releases](https://github.com/steitec/t-linux/releases), or build it, see

@@ -37,7 +37,7 @@ Not supported: LoRa, the microphone, music.
 
 ## Get started
 
-Open the **[web flasher](https://steitec.github.io/t-linux/)** in Chrome or Edge
+Open the **[web flasher](https://steitec.github.io/t-linux/)** in Chrome, Edge or Firefox (151 or newer)
 on a desktop computer and click **Install T-Linux**. This replaces everything in
 the flash of the T-Deck; an SD card is not touched. The images are also on the
 [releases](https://github.com/steitec/t-linux/releases) page.
