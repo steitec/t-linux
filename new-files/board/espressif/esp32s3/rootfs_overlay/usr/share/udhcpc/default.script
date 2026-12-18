@@ -6,8 +6,18 @@
 # with a megabyte free that fork arrives at the worst moment. Make the OOM
 # killer prefer this script, and the client that forked it, over the shell
 # somebody is typing into.
+#
+# With a lease it is the other way round: without the client nobody renews it,
+# and without wpa_supplicant the WiFi is gone. They go after everything else.
+# Only the client is asked to die first while it still looks for a network.
 echo 500 > /proc/self/oom_score_adj 2>/dev/null || :
-echo 300 > /proc/$PPID/oom_score_adj 2>/dev/null || :
+case "$1" in
+	renew|bound)
+		for pid in $PPID $(pidof wpa_supplicant); do
+			echo -500 > "/proc/$pid/oom_score_adj" 2>/dev/null || :
+		done ;;
+	*)	echo 300 > /proc/$PPID/oom_score_adj 2>/dev/null || : ;;
+esac
 
 [ -z "$1" ] && echo "Error: should be called from udhcpc" && exit 1
 
