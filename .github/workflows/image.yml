@@ -135,6 +135,9 @@ jobs:
       - name: Kept-configuration tests
         run: python3 build/test-keepconfig.py
 
+      - name: Update of /etc tests
+        run: python3 build/test-etc-update.py
+
       - name: wifi script tests
         run: python3 build/test-wifi-script.py
 

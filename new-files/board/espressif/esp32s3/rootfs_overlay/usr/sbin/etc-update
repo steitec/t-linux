@@ -1,0 +1,89 @@
+#!/bin/sh
+
+# Brings /etc up to date after an update of T-Linux. /etc is a partition of its
+# own and stays as it is when a new image is flashed, so its start scripts would
+# stay old. The image has the factory version of /etc below the mounted one.
+#
+# init runs this before rcS, from the inittab of the image. A file is replaced
+# only if it still is as T-Linux delivered it; what the user changed or deleted
+# stays that way. /etc/.t-linux.sums lists what was delivered last.
+
+: "${ETC:=/etc}"
+: "${SHARE:=/usr/share/t-linux}"
+: "${ROOT:=/run/etc-update}"	# the image, without what is mounted over it
+
+NEW=$SHARE/etc.sums
+OLD=$ETC/.t-linux.sums
+
+[ -r "$NEW" ] || exit 0
+cmp -s "$NEW" "$OLD" && exit 0
+
+# 0.1.0 and before left no list
+[ -e "$OLD" ] || OLD=$SHARE/etc-0.1.0.sums
+
+if [ -z "$FACTORY" ]; then
+	mkdir -p "$ROOT" && mount -o bind / "$ROOT" || exit 1
+	trap 'umount "$ROOT"; rmdir "$ROOT"' EXIT
+	FACTORY=$ROOT/etc
+fi
+
+NOW=${NOW:-/run/etc-now.sums}
+DO=${DO:-/run/etc-update.do}
+
+# One call of sha256sum for all files: each program costs 0.1 s here.
+(
+	cd "$ETC" || exit 1
+	while read -r sum name; do
+		[ -f "$name" ] && echo "$name"
+	done < "$NEW"
+	while read -r sum name; do
+		[ -f "$name" ] && echo "$name"
+	done < "$OLD"
+) | sort -u > "$NOW.names"
+(cd "$ETC" && xargs sha256sum < "$NOW.names") > "$NOW"
+
+awk '
+	FILENAME == ARGV[1] { old[$2] = $1; next }
+	FILENAME == ARGV[2] { new[$2] = $1; next }
+	{ now[$2] = $1 }
+	END {
+		for (f in new) {
+			if (now[f] == new[f]) continue
+			if (!(f in now)) { if (!(f in old)) print "add", f }
+			else if (now[f] == old[f]) print "replace", f
+			else if (old[f] != new[f]) print "keep", f
+		}
+		for (f in old)
+			if (!(f in new) && now[f] == old[f]) print "remove", f
+	}' "$OLD" "$NEW" "$NOW" > "$DO"
+
+failed=
+if [ -s "$DO" ]; then
+	echo "T-Linux was updated, bringing /etc up to date:"
+	while read -r what name; do
+		case $what in
+		add|replace)
+			case $name in */*) mkdir -p "$ETC/${name%/*}" ;; esac
+			# renamed into place: whole or not at all, also without power
+			if cp -p "$FACTORY/$name" "$ETC/$name.new" &&
+			   mv "$ETC/$name.new" "$ETC/$name"; then
+				echo "  $what $name"
+			else
+				rm -f "$ETC/$name.new"
+				echo "  failed: $name" >&2
+				failed=1
+			fi ;;
+		remove)
+			rm -f "$ETC/$name" && echo "  remove $name" ;;
+		keep)
+			echo "  $name was changed by you, it stays" ;;
+		esac
+	done < "$DO"
+fi
+rm -f "$NOW" "$NOW.names" "$DO"
+
+# Last, so that the next start tries again if this one did not get here.
+[ -z "$failed" ] || exit 1
+cp "$NEW" "$ETC/.t-linux.sums.new" &&
+	mv "$ETC/.t-linux.sums.new" "$ETC/.t-linux.sums"
+sync

@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from check_long_loops import check as long_loops
+from etc_sums import etc_sums
 
 work = Path(sys.argv[1]).resolve(strict=True)
 if work != Path('/work'):
@@ -130,6 +131,11 @@ with tempfile.TemporaryDirectory(prefix='final-rootfs-', dir=work) as directory:
     (tree / 'etc/cron').chmod(0o711)
     (tree / 'etc/cron/crontabs').chmod(0o700)
     assert not list((tree / 'etc/cron/crontabs').iterdir())
+    # for etc-update: what the image delivers, and in /etc what was delivered last
+    sums = etc_sums(tree)
+    (tree / 'usr/share/t-linux/etc.sums').write_text(sums)
+    (tree / 'etc/.t-linux.sums').write_text(sums)
+    assert '::sysinit:/usr/sbin/etc-update' in (tree / 'etc/inittab').read_text()
     run(host / 'sbin/mkfs.jffs2', '-l', '-e', '65536', '-U', '-f',
         '--pad=' + str(parts['etc']['size']), '-d', tree / 'etc', '-o', out / 'etc.jffs2')
     factory_home = Path(directory) / 'home'

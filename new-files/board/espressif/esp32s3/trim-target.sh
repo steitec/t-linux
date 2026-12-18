@@ -33,6 +33,10 @@ rm -f "$1/etc/init.d/S40network"
 if [ -f "$1/etc/inittab" ]; then
 	sed -i '/^::sysinit:\/sbin\/swapon /d; /^::shutdown:\/sbin\/swapoff /d' \
 		"$1/etc/inittab"
+	# before rcS, so that an update brings its start scripts with it
+	grep -q '^::sysinit:/usr/sbin/etc-update' "$1/etc/inittab" ||
+		sed -i '/^::sysinit:\/etc\/init.d\/rcS/i ::sysinit:/usr/sbin/etc-update' \
+			"$1/etc/inittab"
 	grep -q '^#\?ttyGS3::' "$1/etc/inittab" ||
 		sed -i '/^console::respawn:/a #ttyGS3::respawn:/sbin/getty -L ttyGS3 0 vt100' \
 			"$1/etc/inittab"
