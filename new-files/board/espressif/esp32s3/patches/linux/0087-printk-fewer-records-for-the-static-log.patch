@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 18:40:00 +0100
+Subject: [PATCH] printk: fewer records for the static log
+
+Each record takes 100 bytes, and there is one for every 32 characters of
+text: 50 KB for a log of 16 KB. A line of this kernel has about 55, so one
+record for 64 characters uses the text almost up and gives back 25 KB.
+---
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -511,7 +511,7 @@
+  * descriptors that will be available. Underestimating is better than
+  * overestimating (too many available descriptors is better than not enough).
+  */
+-#define PRB_AVGBITS 5	/* 32 character average length */
++#define PRB_AVGBITS 6	/* 64 character average length */
+ 
+ #if CONFIG_LOG_BUF_SHIFT <= PRB_AVGBITS
+ #error CONFIG_LOG_BUF_SHIFT value too small.
