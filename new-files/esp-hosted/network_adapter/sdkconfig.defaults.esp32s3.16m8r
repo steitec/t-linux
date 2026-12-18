@@ -393,9 +393,12 @@ CONFIG_BOOT_ROM_LOG_ALWAYS_ON=y
 # CONFIG_ESPTOOLPY_NO_STUB is not set
 # CONFIG_ESPTOOLPY_OCT_FLASH is not set
 CONFIG_ESPTOOLPY_FLASH_MODE_AUTO_DETECT=y
-# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+# Four data lines instead of two: Linux and its programs are executed from the
+# flash. The boot loader switches this on, so it has to be flashed too. With an
+# older one everything works, only slower.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 # CONFIG_ESPTOOLPY_FLASHMODE_QOUT is not set
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_ESPTOOLPY_FLASHMODE_DIO is not set
 # CONFIG_ESPTOOLPY_FLASHMODE_DOUT is not set
 CONFIG_ESPTOOLPY_FLASH_SAMPLE_MODE_STR=y
 CONFIG_ESPTOOLPY_FLASHMODE="dio"
@@ -696,17 +699,16 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
 # against as CONFIG_VECTORS_ADDR. Measured on this tree:
 #
 #   caches 16K/32K, no watchdogs   0x4037f000
-#   caches 16K/32K, watchdogs on   0x40380000   <- what ships
-#   caches 32K/64K, watchdogs on   0x40384000
+#   caches 16K/32K, watchdogs on   0x40380000
+#   caches 32K/64K, watchdogs on   0x40384000   <- what ships
 #
 # Flashing a firmware whose address does not match the kernel gives a core 0
-# StoreProhibited panic on the first boot and a reset loop. Raising the caches
-# is still worth measuring -- the kernel is XIP, so every instruction miss is a
-# flash read -- but it has to move the kernel's VECTORS_ADDR in the same
-# commit. package-final.py compares the two and refuses to package a mismatch.
-CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB=y
-# CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB is not set
-CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE=0x4000
+# StoreProhibited panic on the first boot and a reset loop. The kernel is XIP,
+# so every instruction miss is a flash read: with the larger caches an empty
+# loop in bash takes a quarter of the time. They cost 48 KB of internal RAM. package-final.py compares the two and refuses to package a mismatch.
+# CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB is not set
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE=0x8000
 # CONFIG_ESP32S3_INSTRUCTION_CACHE_4WAYS is not set
 CONFIG_ESP32S3_INSTRUCTION_CACHE_8WAYS=y
 CONFIG_ESP32S3_ICACHE_ASSOCIATED_WAYS=8
@@ -714,9 +716,9 @@ CONFIG_ESP32S3_ICACHE_ASSOCIATED_WAYS=8
 CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_32B=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32
 # CONFIG_ESP32S3_DATA_CACHE_16KB is not set
-CONFIG_ESP32S3_DATA_CACHE_32KB=y
-# CONFIG_ESP32S3_DATA_CACHE_64KB is not set
-CONFIG_ESP32S3_DATA_CACHE_SIZE=0x8000
+# CONFIG_ESP32S3_DATA_CACHE_32KB is not set
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_SIZE=0x10000
 # CONFIG_ESP32S3_DATA_CACHE_4WAYS is not set
 CONFIG_ESP32S3_DATA_CACHE_8WAYS=y
 CONFIG_ESP32S3_DCACHE_ASSOCIATED_WAYS=8
@@ -1365,9 +1367,9 @@ CONFIG_LOG_BOOTLOADER_LEVEL_ERROR=y
 CONFIG_LOG_BOOTLOADER_LEVEL=1
 # CONFIG_APP_ROLLBACK_ENABLE is not set
 # CONFIG_FLASH_ENCRYPTION_ENABLED is not set
-# CONFIG_FLASHMODE_QIO is not set
+CONFIG_FLASHMODE_QIO=y
 # CONFIG_FLASHMODE_QOUT is not set
-CONFIG_FLASHMODE_DIO=y
+# CONFIG_FLASHMODE_DIO is not set
 # CONFIG_FLASHMODE_DOUT is not set
 CONFIG_MONITOR_BAUD=115200
 # CONFIG_OPTIMIZATION_LEVEL_DEBUG is not set

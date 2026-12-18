@@ -17,6 +17,15 @@ The versions of T-Linux. What came before is in
   without blocks of 128 KB now
 - Fixed: functions of `bash` that call themselves too often overwrote the memory of
   others. They end with an error now
+- Faster: the flash is read over four lines instead of two, and the caches of the
+  chip have twice the size. The login is ready after about 12 seconds instead of
+  17, programs start in a little more than half the time, loops in `bash` run
+  three to seven times as fast
+- An update brings the start scripts and other files in `/etc` up to date, and
+  leaves alone what you changed there
+- The kernel log takes 25 KB less memory
+- Fixed: when memory ran out, the kernel ended the program that renews the address,
+  and the WiFi could be lost later
 - `app` tries again when memory is short, and says so if that was the reason
 
 ## 0.1.0 - 2026-12-13

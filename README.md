@@ -23,7 +23,7 @@ are from a real start.</sub></p>
 ## What you get
 
 - Linux 7.2.4 with Bash, MicroPython, nano, GNU Make, curl, SSH and cron
-- A login about 20 seconds after switching on, with the messages of the start
+- A login about 12 seconds after switching on, with the messages of the start
   on the display
 - A status line with time, WiFi and battery
 - A menu for settings and programs, by touch or trackball
@@ -78,7 +78,7 @@ build/reproduce.sh
 | [CHANGELOG-BASE.md](CHANGELOG-BASE.md) | the versions of Linux-on-esp32-S3 before it |
 | [Wiki](https://github.com/steitec/t-linux/wiki) | the manual in single pages |
 
-The T-Deck drivers are kernel patches 0063 to 0086 in
+The T-Deck drivers are kernel patches 0063 to 0087 in
 [`new-files/board/espressif/esp32s3/patches/linux/`](new-files/board/espressif/esp32s3/patches/linux/).
 
 ## Credits and license

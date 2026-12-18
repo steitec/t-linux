@@ -44,7 +44,7 @@ class PublishTests(unittest.TestCase):
         for old in self.release.iterdir():
             old.unlink()
         sums = ''
-        for part in ('full', 'firmware', 'linux', 'rootfs'):
+        for part in ('full', 'bootloader', 'firmware', 'linux', 'rootfs'):
             name = f't-linux-v{version}-{part}.bin'
             (self.release / name).write_text(part)
             sums += f'{hashlib.sha256(part.encode()).hexdigest()}  {name}\n'

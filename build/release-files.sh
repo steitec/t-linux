@@ -12,6 +12,7 @@ while read -r from to; do
     cp "$ART/$from" "$OUT/t-linux-v$VER-$to.bin"
 done <<LIST
 linux-esp32s3-native-full.bin full
+bootloader.bin bootloader
 network_adapter.bin firmware
 xipImage linux
 rootfs.cramfs rootfs

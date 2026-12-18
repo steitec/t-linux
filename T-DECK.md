@@ -30,19 +30,20 @@ esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 t-linux-vX.Y
 ### Update
 
 **Update** in the web flasher keeps your settings and files. With esptool, write
-these three files of the release. End T-Linux with `poweroff` first.
+these four files of the release. End T-Linux with `poweroff` first.
 
 ```sh
-esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x10000 t-linux-vX.Y.Z-firmware.bin \
-    0x140000 t-linux-vX.Y.Z-linux.bin 0x540000 t-linux-vX.Y.Z-rootfs.bin
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 t-linux-vX.Y.Z-bootloader.bin \
+    0x10000 t-linux-vX.Y.Z-firmware.bin 0x140000 t-linux-vX.Y.Z-linux.bin 0x540000 t-linux-vX.Y.Z-rootfs.bin
 ```
 
-Changes to the start scripts in `/etc/init.d` are not part of this, only of the
-complete image.
+The first start after an update brings the files in `/etc` up to date. What you
+changed or deleted there stays as it is, and so do WiFi and passwords. The
+messages of the start name each file; `cat /run/boot.log` shows them again.
 
 ## First start
 
-The start takes about 20 seconds. A short high beep says that the login is
+The start takes about 12 seconds. A short high beep says that the login is
 ready. Log in as `root` with the password `changeme123`. It asks for a new
 password and how to log in over the network. If an SD card is in, it also
 offers to put `/home` on it, which **erases the card**.

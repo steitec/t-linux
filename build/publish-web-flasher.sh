@@ -53,7 +53,8 @@ JSON
 }
 # The offsets are those of new-files/esp-hosted/network_adapter/partition_table.esp32s3.16m8r
 manifest manifest-install.json full 0x0
-manifest manifest-update.json firmware 0x10000 linux 0x140000 rootfs 0x540000
+# The boot loader goes with an update too: it switches the flash to four data lines.
+manifest manifest-update.json bootloader 0x0 firmware 0x10000 linux 0x140000 rootfs 0x540000
 
 if [ -n "${SITE_DIR:-}" ]; then
     mkdir -p "$SITE_DIR"
