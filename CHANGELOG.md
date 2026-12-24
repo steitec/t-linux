@@ -3,6 +3,10 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
+## Unreleased
+
+- New for `app`: `irc`, a small chat client with TLS. It runs on 0.2.0
+
 ## 0.2.0 - 2026-12-18
 
 - New: `app` installs programs over WiFi. The first ones are `lua`, `ncdu` and

@@ -168,6 +168,12 @@ jobs:
           python3 build/test-split-asm.py
           python3 build/test-publish.py
 
+      - name: irc tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev
+          python3 build/test-irc.py
+
       - name: The board scripts again, under BusyBox hush
         run: |
           sh=$(bash build/host-hush.sh "$RUNNER_TEMP/host-hush" | tail -n 1)

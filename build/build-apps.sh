@@ -29,12 +29,16 @@ fetch() {  # url, sha256, file
 for name in "$@"; do
     echo "== $name"
     (
-        EXTRA_URL=
+        URL= EXTRA_URL=
         source "$ROOT/apps/$name/app.conf"
         dir=$TMP/$name
         mkdir -p "$dir/src" "$dir/extra" "$dir/tree/share/licenses"
-        fetch "$URL" "$SHA256" "$SRC/$name-$VERSION.tar.gz"
-        tar -xzf "$SRC/$name-$VERSION.tar.gz" -C "$dir/src" --strip-components=1
+        if [ -n "$URL" ]; then
+            fetch "$URL" "$SHA256" "$SRC/$name-$VERSION.tar.gz"
+            tar -xzf "$SRC/$name-$VERSION.tar.gz" -C "$dir/src" --strip-components=1
+        else    # a program of our own, its source is next to app.conf
+            cp "$ROOT/apps/$name"/* "$ROOT/LICENSE" "$dir/src"
+        fi
         if [ -n "$EXTRA_URL" ]; then
             fetch "$EXTRA_URL" "$EXTRA_SHA256" "$SRC/${EXTRA_URL##*/}"
             tar -xzf "$SRC/${EXTRA_URL##*/}" -C "$dir/extra"

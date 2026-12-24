@@ -111,9 +111,13 @@ class PackageTests(unittest.TestCase):
         for path in (ROOT / 'apps').glob('*/app.conf'):
             conf = read_conf(path)
             with self.subTest(path.parent.name):
-                for key in ('VERSION', 'URL', 'SHA256', 'LICENSE', 'TLINUX', 'RAM', 'ABOUT'):
+                for key in ('VERSION', 'LICENSE', 'TLINUX', 'RAM', 'ABOUT'):
                     self.assertTrue(conf.get(key), key)
-                self.assertTrue(conf['URL'].startswith('https://'))
+                if 'URL' in conf:
+                    self.assertTrue(conf['URL'].startswith('https://'))
+                    self.assertTrue(conf.get('SHA256'))
+                else:
+                    self.assertTrue(list(path.parent.glob('*.c')))
                 self.assertTrue((path.parent / 'build.sh').exists())
 
 

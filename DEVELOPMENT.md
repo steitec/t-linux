@@ -80,6 +80,9 @@ build/build-apps.sh build-output/reproduce.XXXXXX build-output/apps-out
 build/publish-apps.sh build-output/apps-out
 ```
 
+A program of our own has no `URL` in `app.conf`; its source is in the same
+directory, as with `apps/irc`. `build/test-irc.py` tests that one on the PC.
+
 `publish-apps.sh` replaces the whole catalog by what `index.txt` names.
 `build/app_packages.py` refuses what would not run, above all more than 64 KB of
 code or data in one piece: the kernel needs a free block of that size, and larger

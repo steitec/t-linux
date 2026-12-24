@@ -163,6 +163,22 @@ first one log in again, then the name is enough. They are in `/home/apps` and
 survive an update. Each one takes its code from the RAM; when there is too
 little, close something else first.
 
+### Chat
+
+`app install irc` brings a small IRC client. The first start asks for server,
+name, password and channels; `irc setup` asks again. The settings are in `~/.irc`.
+The connection is encrypted, and the date has to be right for that.
+
+| Key or command | Does |
+|---|---|
+| roll up, down | scrolls |
+| roll left, right | the next window, while nothing is typed |
+| SYM + Space (Tab) | goes to the window with news, or completes a name |
+| ALT + P, ALT + N | older and newer input |
+| `/join #channel`, `/close` | enters and leaves a channel |
+| `/msg name text` | a message to one person |
+| `/help`, `/quit` | all commands, the end |
+
 ### GPS
 
 The T-Deck Plus has a GPS receiver. Put it under the open sky, the display up, and
