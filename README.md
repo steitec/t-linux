@@ -6,7 +6,7 @@
 [![ESP32-S3](https://img.shields.io/badge/chip-ESP32--S3-orange)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Linux](https://img.shields.io/badge/linux-7.2.4-ffcc33?logo=linux&logoColor=white)](https://kernel.org)
 [![Status](https://img.shields.io/badge/status-tested%20on%20device-brightgreen)](T-DECK.md)
-[![Version](https://img.shields.io/badge/version-0.2.0-teal)](https://github.com/steitec/t-linux/releases)
+[![Version](https://img.shields.io/badge/version-0.2.1-teal)](https://github.com/steitec/t-linux/releases)
 [![Web flasher](https://img.shields.io/badge/install-web%20flasher-5DB0A8)](https://steitec.github.io/t-linux/)
 [![Wiki](https://img.shields.io/badge/docs-wiki-informational)](https://github.com/steitec/t-linux/wiki)
 

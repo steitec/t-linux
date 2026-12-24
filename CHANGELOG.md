@@ -3,7 +3,7 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
-## Unreleased
+## 0.2.1 - 2026-12-25
 
 - New for `app`: `irc`, a small chat client with TLS. It runs on 0.2.0
 - Fixed: programs from `app`, and all others in `/home` or `/tmp`, crashed now and
