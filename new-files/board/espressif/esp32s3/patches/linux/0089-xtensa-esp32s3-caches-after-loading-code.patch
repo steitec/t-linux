@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ralf Steinert <122486565+steitec@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 01:00:00 +0100
+Subject: [PATCH] xtensa: esp32s3: write back the caches after loading code
+
+Programs from /home or /tmp crashed now and then, or the loader found damaged
+libraries: "can't resolve symbol", "is not an ELF file". Their code is copied
+to the RAM, and flush_icache_range() did nothing on this chip, because its
+caches are outside of the core. So parts of what was executed were old.
+---
+--- a/arch/xtensa/include/asm/cacheflush.h
++++ b/arch/xtensa/include/asm/cacheflush.h
+@@ -147,11 +147,17 @@
+ #define flush_icache_user_range flush_icache_range
+ 
+ /* Ensure consistency between data and instruction cache. */
++#ifdef CONFIG_XTENSA_PLATFORM_ESP32
++void esp32s3_flush_icache_range(unsigned long start, unsigned long end);
++#define local_flush_icache_range(start, end)				\
++	esp32s3_flush_icache_range((unsigned long)(start), (unsigned long)(end))
++#else
+ #define local_flush_icache_range(start, end)				\
+ 	do {								\
+ 		__flush_dcache_range(start, (end) - (start));		\
+ 		__invalidate_icache_range(start,(end) - (start));	\
+ 	} while (0)
++#endif
+ 
+ #if defined(CONFIG_MMU) && (DCACHE_WAY_SIZE > PAGE_SIZE)
+ 
+--- /dev/null
++++ b/arch/xtensa/mm/cache-esp32s3.c
+@@ -0,0 +1,95 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * The caches of the ESP32-S3 are outside of the core. The core says that it has
++ * none (XCHAL_DCACHE_SIZE is 0), so the generic functions do nothing.
++ *
++ * A program that does not run from the flash is copied to the RAM over the data
++ * bus and executed over the instruction bus, 0x06000000 higher. Each bus has a
++ * cache, and nothing keeps them the same: what was copied has to be written back,
++ * and what the instruction cache has from earlier has to go.
++ */
++#include <linux/export.h>
++#include <linux/io.h>
++#include <linux/irqflags.h>
++#include <linux/minmax.h>
++#include <asm/cacheflush.h>
++
++#define S3_EXTMEM		0x600c4000
++#define S3_DCACHE_CTRL		0x00	/* bits 4:3 are the line: 16, 32, 64 */
++#define S3_DCACHE_SYNC		0x28	/* control, address, number of lines */
++#define S3_DCACHE_AUTOLOAD	0x4c
++#define S3_ICACHE_CTRL		0x60	/* bit 3 is the line: 16, 32 */
++#define S3_ICACHE_SYNC		0x88
++
++#define S3_DCACHE_WRITEBACK	BIT(1)
++#define S3_DCACHE_DONE		BIT(3)
++#define S3_ICACHE_INVALIDATE	BIT(0)
++#define S3_ICACHE_DONE		BIT(1)
++#define S3_AUTOLOAD_ENA		BIT(2)
++#define S3_AUTOLOAD_DONE	BIT(3)
++
++#define S3_DBUS_START		0x3c000000UL
++#define S3_DBUS_END		0x3e000000UL
++#define S3_IBUS_OFFSET		0x06000000UL
++
++static u32 s3_rd(u32 reg)
++{
++	return __raw_readl((void __iomem *)(S3_EXTMEM + reg));
++}
++
++static void s3_wr(u32 reg, u32 value)
++{
++	__raw_writel(value, (void __iomem *)(S3_EXTMEM + reg));
++	mb();
++}
++
++static void s3_sync(u32 reg, u32 op, u32 done, unsigned long addr, u32 lines)
++{
++	s3_wr(reg + 4, addr);
++	s3_wr(reg + 8, lines);
++	s3_wr(reg, s3_rd(reg) | op);
++	while (!(s3_rd(reg) & done))
++		cpu_relax();
++}
++
++/*
++ * While a line is written back, nobody may touch it: the chip has a bug there.
++ * So no interrupts, and only addresses of this range, which nobody else uses yet.
++ * Core 0 uses these registers after it has written to the flash for us, and we
++ * wait for that.
++ */
++void esp32s3_flush_icache_range(unsigned long start, unsigned long end)
++{
++	u32 dline = 16 << (s3_rd(S3_DCACHE_CTRL) >> 3 & 3);
++	u32 iline = 16 << (s3_rd(S3_ICACHE_CTRL) >> 3 & 1);
++	unsigned long flags;
++
++	if (start < S3_DBUS_START || end > S3_DBUS_END || start >= end)
++		return;
++	start = round_down(start, 64);
++	end = round_up(end, 64);
++
++	while (start < end) {
++		/* a page at a time, interrupts do not wait for long */
++		u32 size = min(end - start, PAGE_SIZE);
++		u32 autoload;
++
++		local_irq_save(flags);
++		autoload = s3_rd(S3_DCACHE_AUTOLOAD);
++		if (autoload & S3_AUTOLOAD_ENA) {
++			s3_wr(S3_DCACHE_AUTOLOAD, autoload & ~S3_AUTOLOAD_ENA);
++			while (!(s3_rd(S3_DCACHE_AUTOLOAD) & S3_AUTOLOAD_DONE))
++				cpu_relax();
++		}
++		s3_sync(S3_DCACHE_SYNC, S3_DCACHE_WRITEBACK, S3_DCACHE_DONE,
++			start, size / dline);
++		s3_sync(S3_ICACHE_SYNC, S3_ICACHE_INVALIDATE, S3_ICACHE_DONE,
++			start + S3_IBUS_OFFSET, size / iline);
++		if (autoload & S3_AUTOLOAD_ENA)
++			s3_wr(S3_DCACHE_AUTOLOAD, autoload);
++		local_irq_restore(flags);
++		start += size;
++	}
++	asm volatile ("isync");
++}
++EXPORT_SYMBOL(esp32s3_flush_icache_range);
+--- a/arch/xtensa/mm/Makefile
++++ b/arch/xtensa/mm/Makefile
+@@ -5,6 +5,7 @@
+ 
+ obj-y			:= init.o misc.o
+ obj-$(CONFIG_PFAULT)	+= fault.o
++obj-$(CONFIG_XTENSA_PLATFORM_ESP32) += cache-esp32s3.o
+ obj-$(CONFIG_MMU)	+= cache.o ioremap.o mmu.o tlb.o
+ obj-$(CONFIG_HIGHMEM)	+= highmem.o
+ obj-$(CONFIG_KASAN)	+= kasan_init.o

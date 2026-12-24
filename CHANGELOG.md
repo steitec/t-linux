@@ -6,6 +6,9 @@ The versions of T-Linux. What came before is in
 ## Unreleased
 
 - New for `app`: `irc`, a small chat client with TLS. It runs on 0.2.0
+- Fixed: programs from `app`, and all others in `/home` or `/tmp`, crashed now and
+  then or did not find their libraries. The kernel did not write back the caches
+  after it had loaded them
 
 ## 0.2.0 - 2026-12-18
 
