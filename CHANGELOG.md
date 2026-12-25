@@ -7,6 +7,11 @@ The versions of T-Linux. What came before is in
 
 - 280 KB more free memory: the kernel kept buffers for filesystems that T-Linux
   does not have. With many programs at once, far fewer fail to start
+- The picture above the login shows the 16 colors of the console
+- Three rising tones say that the login is ready, also as `beep ready`
+- Fixed: tones sounded like a modem while the system was busy, above all at the
+  start. The chip now plays them without the CPU, as a sine. `beep` takes 100 to
+  5000 Hz
 
 ## 0.2.1 - 2026-12-25
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # The kernel stops writing to the consoles, then the picture above the login
-# and a beep.
+# and three tones.
 VERBOSE=/etc/bootlog/verbose
 LEVEL=/proc/sys/kernel/printk
 PICTURE=/usr/share/t-linux/issue
@@ -13,7 +13,7 @@ start)
 	home="internal flash"
 	grep -q '^/dev/mmcblk0p2 /home ' /proc/mounts && home="SD card"
 	sed "s/@HOME@/$home/" "$PICTURE" > "$ISSUE"
-	beep 2400 120 > /dev/null 2>&1 &	# ready
+	beep ready > /dev/null 2>&1 &
 	;;
 esac
 exit 0

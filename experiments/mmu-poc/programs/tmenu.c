@@ -50,7 +50,7 @@
 #define PROGRAMS_DEFAULT "/usr/share/t-linux/menu.conf"
 #define BRIGHTNESS	"/sys/class/backlight/fb_st7789v/brightness"
 #define KEY_LIGHT	"/sys/class/leds/tdeck::kbd_backlight/brightness"
-#define BEEP		"/sys/devices/platform/60019000.beeper/volume"
+#define BEEP		"/sys/devices/platform/60016000.beeper/volume"
 #define RADIO		"/sys/class/net/espsta0/radio"
 
 enum page { MAIN, PROGRAM_LIST, CONFIRM, GOODBYE };

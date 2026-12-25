@@ -532,7 +532,7 @@ class StartTests(Base):
             if beeps.exists() and beeps.read_text():
                 break
             time.sleep(0.02)
-        self.assertEqual(beeps.read_text(), '2400 120\n')
+        self.assertEqual(beeps.read_text(), 'ready\n')
         return (self.dir / 'issue').read_text(), (self.dir / 'printk').read_text().strip()
 
     def test_the_picture_fits_the_display(self):
@@ -542,7 +542,15 @@ class StartTests(Base):
         self.assertIn('internal flash', self.login()[0])
         shown = text.replace('\\r', '7.2.4-forkbank').replace('\\\\', '\\')
         self.assertNotIn('%', text)
-        self.assertTrue(text.isascii())
+        # two rows with the 16 colors, as wide as the line below the name
+        blocks = [line for line in shown.splitlines() if '\u2588' in line]
+        self.assertEqual(len(blocks), 2)
+        for line, first in zip(blocks, (30, 90)):
+            self.assertEqual(re.findall(r'\x1b\[(\d+)m', line),
+                             [str(first + i) for i in range(8)] + ['0'])
+        shown = re.sub(r'\x1b\[\d+m', '', shown)
+        self.assertEqual({len(line) for line in shown.splitlines() if '\u2588' in line}, {40})
+        self.assertTrue(shown.replace('\u2588', '').isascii())
         self.assertLess(max(map(len, shown.splitlines())), 53)
         self.assertLess(len(shown.splitlines()), 21)
 

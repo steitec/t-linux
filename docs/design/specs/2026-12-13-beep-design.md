@@ -29,4 +29,10 @@ programs that ring the bell of the console. Off is off for the start too.
 **Checks:** host tests for script and menu. On the device: sound, both volumes,
 silence between tones, start time.
 
+**Changed on 2026-12-25:** the timer that turned the sign around came late while
+the system was busy (332 of 628 times at the start, up to 442 us with 208 us
+between them), and the tone sounded like a modem. The remote control unit (RMT)
+now repeats a sine from its own memory, still without DMA and ALSA. The start
+plays three rising tones instead of one high one.
+
 **Order:** driver first and listened to, then command and menu.

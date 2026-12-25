@@ -12,7 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VOLUME	"/sys/devices/platform/60019000.beeper/volume"
+#define VOLUME	"/sys/devices/platform/60016000.beeper/volume"
 #define CONF	"/etc/beep.conf"	/* off, low or high */
 
 static const struct {
@@ -25,8 +25,9 @@ static volatile sig_atomic_t stop;
 
 static void usage(FILE *out)
 {
-	fputs("usage: beep [HZ [MS]]         a tone, 20..5000 Hz, up to 10000 ms\n"
+	fputs("usage: beep [HZ [MS]]         a tone, 100..5000 Hz, up to 10000 ms\n"
 	      "       beep error             two low tones\n"
+	      "       beep ready             three rising tones\n"
 	      "       beep volume            show the volume\n"
 	      "       beep volume off|low|high\n", out);
 }
@@ -128,10 +129,16 @@ static int tone(int fd, int hz, int ms)
 	return write(fd, e, sizeof(e)) < 0 ? -1 : 0;
 }
 
-static int play(int hz, int ms, int error)
+/*
+ * Up to three tones with a pause between them. Not from a const table: gcc
+ * addresses one relative to the data, but without an MMU the constants are
+ * loaded elsewhere, and zeros would be played.
+ */
+static int play(int pause, int hz1, int ms1, int hz2, int ms2, int hz3, int ms3)
 {
 	struct sigaction sa = { .sa_handler = on_signal };
-	int fd = open_beeper(), ret;
+	int notes[] = { hz1, ms1, hz2, ms2, hz3, ms3 };
+	int fd = open_beeper(), ret = 0, i;
 
 	if (fd < 0) {
 		perror("beep");
@@ -141,10 +148,10 @@ static int play(int hz, int ms, int error)
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
-	ret = tone(fd, hz, ms);
-	if (error && !ret && !stop) {
-		wait_ms(60);
-		ret = tone(fd, 330, 300);
+	for (i = 0; i < 3 && notes[2 * i] && !ret && !stop; i++) {
+		if (i)
+			wait_ms(pause);
+		ret = tone(fd, notes[2 * i], notes[2 * i + 1]);
 	}
 	if (ret)
 		perror("beep");
@@ -165,7 +172,7 @@ static int set_volume(const char *s)
 		perror("beep: volume");
 		return 1;
 	}
-	return i ? play(1000, 120, 0) : 0;
+	return i ? play(0, 1000, 120, 0, 0, 0, 0) : 0;
 }
 
 static int show_volume(void)
@@ -212,7 +219,9 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[1], "error"))
-		return play(440, 150, 1);
+		return play(60, 440, 150, 330, 300, 0, 0);
+	if (argc == 2 && !strcmp(argv[1], "ready"))
+		return play(20, 1047, 90, 1319, 90, 1568, 180); /* C E G */
 	if (argc == 2 && !strcmp(argv[1], "apply"))
 		return apply();
 	if (argc == 2 && !strcmp(argv[1], "volume"))
@@ -220,12 +229,12 @@ int main(int argc, char **argv)
 	if (argc == 3 && !strcmp(argv[1], "volume"))
 		return set_volume(argv[2]);
 	if (argc > 1)
-		hz = number(argv[1], 20, 5000);
+		hz = number(argv[1], 100, 5000);
 	if (argc > 2)
 		ms = number(argv[2], 1, 10000);
 	if (argc > 3 || hz < 0 || ms < 0) {
 		usage(stderr);
 		return 2;
 	}
-	return play(hz, ms, 0);
+	return play(0, hz, ms, 0, 0, 0, 0);
 }

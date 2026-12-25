@@ -43,7 +43,7 @@ messages of the start name each file; `cat /run/boot.log` shows them again.
 
 ## First start
 
-The start takes about 12 seconds. A short high beep says that the login is
+The start takes about 12 seconds. Three rising tones say that the login is
 ready. Log in as `root` with the password `changeme123`. It asks for a new
 password and how to log in over the network. If an SD card is in, it also
 offers to put `/home` on it, which **erases the card**.
@@ -135,7 +135,8 @@ on the display.
 | `battery` | level and voltage, while charging only the voltage |
 | `beep` | a tone; `beep 880 200` is 880 Hz for 200 ms |
 | `beep error` | two low tones, for scripts: `my-script \|\| beep error` |
-| `beep volume low` | or `off`, `high`; also for the beep of the start |
+| `beep ready` | the three tones of the start |
+| `beep volume low` | or `off`, `high`; also for the tones of the start |
 | `gps` | position, speed and time, see below |
 | `sd` | state of the SD card |
 | `sd eject` | before taking it out |

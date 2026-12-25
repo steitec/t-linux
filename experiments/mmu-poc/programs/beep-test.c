@@ -23,6 +23,7 @@ int main(void)
 	assert(run("x", NULL, NULL) == 2 && run("-5", NULL, NULL) == 2);
 	assert(run("880", "0", NULL) == 2 && run("880", "9", "9") == 2);
 	assert(run("volume", "loud", NULL) == 2 && run("error", "1", NULL) == 2);
+	assert(run("99", NULL, NULL) == 2 && run("ready", "1", NULL) == 2);
 	puts("PASS: beep");
 	return 0;
 }
