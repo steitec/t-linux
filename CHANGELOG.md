@@ -3,6 +3,11 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
+## Unreleased
+
+- 280 KB more free memory: the kernel kept buffers for filesystems that T-Linux
+  does not have. With many programs at once, far fewer fail to start
+
 ## 0.2.1 - 2026-12-25
 
 - New for `app`: `irc`, a small chat client with TLS. It runs on 0.2.0
