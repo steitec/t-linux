@@ -3,7 +3,7 @@
 The versions of T-Linux. What came before is in
 [CHANGELOG-BASE.md](CHANGELOG-BASE.md).
 
-## Unreleased
+## 0.3.0 - 2026-12-25
 
 - New for `app`: `web`, a small text browser with links, forms and a search. It
   runs on 0.2.0, better on 0.2.1
