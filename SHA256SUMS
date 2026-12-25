@@ -1,5 +1,5 @@
-a554316e3a8a83e736b02c81d897e6e252aa410e57da60150fb917dfde3979c2  t-linux-v0.2.0-bootloader.bin
-dbfed8d112c31990deaf7acb70ba6c2f662429214fee150088d06fa3bdd00ad0  t-linux-v0.2.0-firmware.bin
-c8b5d4d777237557662e7eeef30fb3dd4fdc45612d57aef3aaf1ea6a2c80f702  t-linux-v0.2.0-full.bin
-4fc6334eba575add059ec397d01cf5c7471a964b93989e31576bb5e67b5ba4bc  t-linux-v0.2.0-linux.bin
-ae1cd94cd957874e10151722656e3187d236771488403e16441bbdfbdd6257b4  t-linux-v0.2.0-rootfs.bin
+a554316e3a8a83e736b02c81d897e6e252aa410e57da60150fb917dfde3979c2  t-linux-v0.2.1-bootloader.bin
+dbfed8d112c31990deaf7acb70ba6c2f662429214fee150088d06fa3bdd00ad0  t-linux-v0.2.1-firmware.bin
+7bf51ba137949ebbf90c28488a1af184f682e64053ae855caa0f13efa450ecb1  t-linux-v0.2.1-full.bin
+01278d0cb35ccd2234cba3b04d9ad6abe0a135e7d8e6ba67ed66a67136762471  t-linux-v0.2.1-linux.bin
+9c05d803350d2f2f6062b2b5b82c2071ec203156bf315eeadaf4d5b1e79dc43f  t-linux-v0.2.1-rootfs.bin
