@@ -5,6 +5,8 @@ The versions of T-Linux. What came before is in
 
 ## Unreleased
 
+- New for `app`: `web`, a small text browser with links, forms and a search. It
+  runs on 0.2.0, better on 0.2.1
 - 280 KB more free memory: the kernel kept buffers for filesystems that T-Linux
   does not have. With many programs at once, far fewer fail to start
 - The picture above the login shows the 16 colors of the console

@@ -168,11 +168,12 @@ jobs:
           python3 build/test-split-asm.py
           python3 build/test-publish.py
 
-      - name: irc tests
+      - name: irc and web tests
         run: |
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev
           python3 build/test-irc.py
+          python3 build/test-web.py
 
       - name: The board scripts again, under BusyBox hush
         run: |
